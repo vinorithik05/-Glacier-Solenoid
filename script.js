@@ -438,3 +438,26 @@ class ParticleSystem {
   }
 }
 
+/* ============================================================================
+ * 3. COLLISION MANAGER
+ * ============================================================================ */
+class CollisionManager {
+  static aabb(a, b) {
+    return (
+      a.x < b.x + b.w &&
+      a.x + a.w > b.x &&
+      a.y < b.y + b.h &&
+      a.y + a.h > b.y
+    );
+  }
+
+  static pointInRect(px, py, rect, pad = 0) {
+    return (
+      px >= rect.x - pad &&
+      px <= rect.x + rect.w + pad &&
+      py >= rect.y - pad &&
+      py <= rect.y + rect.h + pad
+    );
+  }
+}
+
