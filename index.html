@@ -130,6 +130,89 @@
         </div>
       </div>
 
+      <!-- ================= MAIN MENU ================= -->
+      <section id="screen-main-menu" class="overlay-screen active">
+        <div class="menu-card hero-card">
+          <div class="glacier-crest">
+            <span class="crest-pole pos">+</span>
+            <span class="crest-coil"></span>
+            <span class="crest-pole neg">−</span>
+          </div>
+          <h1 class="game-title">GLACIER SOLENOID</h1>
+          <p class="game-subtitle">MASTER THE MAGNETIC PULSE</p>
+
+          <div id="menu-profile-strip" class="profile-strip">
+            <span>TOTAL SCORE: <strong id="menu-total-score">0</strong></span>
+            <span>LEVELS CLEARED: <strong id="menu-levels-cleared">0 / 5</strong></span>
+          </div>
+
+          <div class="menu-buttons">
+            <button id="btn-start-game" class="ice-btn primary">
+              <span class="btn-glow"></span>
+              <span class="btn-text">START GAME</span>
+            </button>
+            <button id="btn-level-select" class="ice-btn">
+              <span class="btn-text">LEVEL SELECT</span>
+            </button>
+            <button id="btn-how-to-play" class="ice-btn">
+              <span class="btn-text">HOW TO PLAY</span>
+            </button>
+            <button id="btn-sound-settings" class="ice-btn secondary">
+              <span id="btn-sound-label" class="btn-text">SOUND SETTINGS (ON)</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= SOUND SETTINGS ================= -->
+      <section id="screen-sound-settings" class="overlay-screen">
+        <div class="menu-card compact-card">
+          <div class="screen-header">
+            <h2>SOUND SETTINGS</h2>
+            <p class="screen-sub">Configure Web Audio synthesizer &amp; alpine wind acoustics</p>
+          </div>
+
+          <div class="settings-list">
+            <div class="setting-row">
+              <div class="setting-info">
+                <strong>Master Audio</strong>
+                <span>Enable or mute all sound effects &amp; ambience</span>
+              </div>
+              <button id="btn-setting-master" class="ice-btn small primary">
+                <span id="setting-master-label">ON</span>
+              </button>
+            </div>
+
+            <div class="setting-row">
+              <div class="setting-info">
+                <strong>Glacier Ambience</strong>
+                <span>Subtle alpine wind &amp; harmonic cryo drone</span>
+              </div>
+              <button id="btn-setting-ambient" class="ice-btn small primary">
+                <span id="setting-ambient-label">ON</span>
+              </button>
+            </div>
+
+            <div class="setting-row column-row">
+              <div class="setting-header-line">
+                <strong>Master Volume</strong>
+                <span id="setting-volume-val" class="mono-val">65%</span>
+              </div>
+              <input id="setting-volume-slider" class="ice-slider" type="range" min="0" max="100" value="65" />
+            </div>
+          </div>
+
+          <div class="menu-buttons">
+            <button id="btn-test-sound" class="ice-btn">
+              <span class="btn-text">TEST MAGNETIC PULSE SFX</span>
+            </button>
+            <button id="btn-sound-back" class="ice-btn secondary">
+              <span class="btn-text">BACK</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
     </div>
   </div>
 </body>
