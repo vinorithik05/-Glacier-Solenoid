@@ -461,3 +461,107 @@ class CollisionManager {
   }
 }
 
+/* ============================================================================
+ * 4. MAGNETIC ENERGY MANAGER & CRYSTALS
+ * ============================================================================ */
+class MagneticEnergyManager {
+  constructor({ initialEnergy = 100, pulseCost = 0, missCost = 10, limited = false, crystals = [] } = {}) {
+    this.maxEnergy = 100;
+    this.energy = initialEnergy;
+    this.pulseCost = pulseCost;
+    this.missCost = missCost;
+    this.limited = limited;
+    this.crystals = crystals.map((c, idx) => ({
+      id: idx + 1,
+      x: c.x,
+      y: c.y,
+      w: 22,
+      h: 28,
+      value: c.value || 25,
+      collected: false,
+      bobPhase: idx * 1.4,
+    }));
+  }
+
+  consumePulse(rating) {
+    if (rating === "PERFECT") {
+      // Perfect pulses are super-efficient (slight refund on generous levels, small cost on tight ones)
+      const delta = this.limited ? -Math.max(2, Math.floor(this.pulseCost * 0.5)) : 5;
+      this.modify(delta);
+    } else if (rating === "GOOD") {
+      this.modify(-this.pulseCost);
+    } else {
+      this.modify(-this.missCost);
+    }
+  }
+
+  modify(delta) {
+    this.energy = Math.max(0, Math.min(this.maxEnergy, this.energy + delta));
+  }
+
+  isDepleted() {
+    return this.energy <= 0;
+  }
+
+  update(dt, player, audio, particles, game) {
+    for (const c of this.crystals) {
+      if (c.collected) continue;
+      c.bobPhase += dt * 3.2;
+      if (CollisionManager.aabb(player, c)) {
+        c.collected = true;
+        this.modify(c.value);
+        game.addScore(50);
+        audio.playCrystalCollect();
+        particles.emitBurst(c.x + c.w / 2, c.y + c.h / 2, {
+          count: 18,
+          color: "#67e8f9",
+          speedMin: 50,
+          speedMax: 180,
+        });
+        particles.emitWave(c.x + c.w / 2, c.y + c.h / 2, "#38bdf8", 65, 0.4);
+        game.showTransient(`Magnetic Crystal! +${c.value}% Energy & +50 pts`, 1.8);
+      }
+    }
+  }
+
+  render(ctx, time) {
+    for (const c of this.crystals) {
+      if (c.collected) continue;
+      const cx = c.x + c.w / 2;
+      const cy = c.y + c.h / 2 + Math.sin(c.bobPhase) * 4;
+
+      ctx.save();
+      ctx.shadowColor = "#67e8f9";
+      ctx.shadowBlur = 14 + Math.sin(time * 5 + c.id) * 4;
+
+      const grad = ctx.createLinearGradient(cx, cy - 14, cx, cy + 14);
+      grad.addColorStop(0, "#ecfeff");
+      grad.addColorStop(0.5, "#38bdf8");
+      grad.addColorStop(1, "#a855f7");
+
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = "#ffffff";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 14);
+      ctx.lineTo(cx + 10, cy - 2);
+      ctx.lineTo(cx + 6, cy + 13);
+      ctx.lineTo(cx - 6, cy + 13);
+      ctx.lineTo(cx - 10, cy - 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Inner crystal facet
+      ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 14);
+      ctx.lineTo(cx, cy + 13);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+  }
+}
+
