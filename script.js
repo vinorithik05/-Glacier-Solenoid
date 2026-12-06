@@ -3018,3 +3018,504 @@ class HUDManager {
   }
 }
 
+/* ============================================================================
+ * 14. MAIN GAME CONTROLLER
+ * ============================================================================ */
+class Game {
+  constructor() {
+    this.canvas = document.getElementById("game-canvas");
+    this.ctx = this.canvas.getContext("2d");
+
+    this.audio = new AudioManager();
+    this.particles = new ParticleSystem();
+    this.ui = new HUDManager();
+
+    this.save = this.ui.loadSave();
+    this.audio.setEnabled(this.save.soundEnabled);
+    this.audio.setAmbientEnabled(this.save.ambientEnabled);
+    this.audio.setVolume(this.save.volume);
+    this.ui.updateSaveUI(this.save);
+
+    this.state = GAME_STATES.MAIN_MENU;
+    this.previousPlayState = GAME_STATES.LEVEL_1;
+    this.soundReturnState = GAME_STATES.MAIN_MENU;
+    this.currentLevelNum = 1;
+
+    this.levelData = null;
+    this.player = null;
+    this.energyManager = null;
+    this.selectedBlock = null;
+
+    this.score = 0;
+    this.elapsedTime = 0;
+    this.successfulPulses = 0;
+    this.perfectPulses = 0;
+    this.successfulLocks = 0;
+    this.mistakes = 0;
+    this.transientMessage = "";
+    this.transientTimer = 0;
+    this.auroraPhase = 0;
+
+    this.input = {
+      left: false,
+      right: false,
+      jumpPressed: false,
+    };
+
+    this.lastTimestamp = performance.now();
+    this.bindEvents();
+    this.ui.showScreen(GAME_STATES.MAIN_MENU);
+    requestAnimationFrame((t) => this.loop(t));
+  }
+
+  bindEvents() {
+    document.getElementById("btn-start-game").addEventListener("click", () => {
+      this.audio.playClick();
+      const targetLevel = Math.min(5, this.save.unlockedLevel || 1);
+      this.startLevel(targetLevel);
+    });
+
+    document.getElementById("btn-level-select").addEventListener("click", () => {
+      this.audio.playClick();
+      this.ui.updateSaveUI(this.save);
+      this.setState(GAME_STATES.LEVEL_SELECT);
+    });
+
+    document.getElementById("btn-how-to-play").addEventListener("click", () => {
+      this.audio.playClick();
+      this.setState(GAME_STATES.HOW_TO_PLAY);
+    });
+
+    document.getElementById("btn-sound-settings").addEventListener("click", () => {
+      this.audio.playClick();
+      this.soundReturnState = GAME_STATES.MAIN_MENU;
+      this.ui.updateSaveUI(this.save);
+      this.setState(GAME_STATES.SOUND_SETTINGS);
+    });
+
+    document.getElementById("btn-htp-back").addEventListener("click", () => {
+      this.audio.playClick();
+      this.setState(GAME_STATES.MAIN_MENU);
+    });
+
+    document.getElementById("btn-lvl-back").addEventListener("click", () => {
+      this.audio.playClick();
+      this.setState(GAME_STATES.MAIN_MENU);
+    });
+
+    // Sound Settings controls
+    document.getElementById("btn-setting-master").addEventListener("click", () => {
+      this.toggleSound();
+      this.audio.playClick();
+    });
+
+    document.getElementById("btn-setting-ambient").addEventListener("click", () => {
+      this.save.ambientEnabled = !this.save.ambientEnabled;
+      this.audio.setAmbientEnabled(this.save.ambientEnabled);
+      this.ui.saveData(this.save);
+      this.ui.updateSaveUI(this.save);
+      this.audio.playClick();
+    });
+
+    document.getElementById("setting-volume-slider").addEventListener("input", (e) => {
+      const val = Number(e.target.value) / 100;
+      this.save.volume = val;
+      this.audio.setVolume(val);
+      this.ui.saveData(this.save);
+      this.ui.updateSaveUI(this.save);
+    });
+
+    document.getElementById("btn-test-sound").addEventListener("click", () => {
+      this.audio.init();
+      this.audio.playPulse("PERFECT");
+    });
+
+    document.getElementById("btn-sound-back").addEventListener("click", () => {
+      this.audio.playClick();
+      this.setState(this.soundReturnState);
+    });
+
+    // 5 Level Select Buttons
+    for (let lvl = 1; lvl <= 5; lvl++) {
+      document.getElementById(`btn-play-level-${lvl}`).addEventListener("click", () => {
+        if (lvl > this.save.unlockedLevel) return;
+        this.audio.playClick();
+        this.startLevel(lvl);
+      });
+    }
+
+    // HUD buttons
+    document.getElementById("hud-sound-btn").addEventListener("click", () => {
+      this.toggleSound();
+      this.audio.playClick();
+    });
+
+    document.getElementById("hud-pause-btn").addEventListener("click", () => {
+      this.audio.playClick();
+      this.togglePause();
+    });
+
+    document.getElementById("hud-restart-btn").addEventListener("click", () => {
+      this.audio.playClick();
+      this.startLevel(this.currentLevelNum);
+    });
+
+    // Pause buttons
+    document.getElementById("btn-resume").addEventListener("click", () => {
+      this.audio.playClick();
+      this.togglePause();
+    });
+
+    document.getElementById("btn-pause-restart").addEventListener("click", () => {
+      this.audio.playClick();
+      this.startLevel(this.currentLevelNum);
+    });
+
+    document.getElementById("btn-pause-sound").addEventListener("click", () => {
+      this.toggleSound();
+      this.audio.playClick();
+    });
+
+    document.getElementById("btn-pause-menu").addEventListener("click", () => {
+      this.audio.playClick();
+      this.setState(GAME_STATES.MAIN_MENU);
+    });
+
+    // Level Complete buttons
+    document.getElementById("btn-next-level").addEventListener("click", () => {
+      this.audio.playClick();
+      if (this.currentLevelNum < 5) {
+        this.startLevel(this.currentLevelNum + 1);
+      }
+    });
+
+    document.getElementById("btn-victory-replay").addEventListener("click", () => {
+      this.audio.playClick();
+      this.startLevel(this.currentLevelNum);
+    });
+
+    document.getElementById("btn-victory-menu").addEventListener("click", () => {
+      this.audio.playClick();
+      this.setState(GAME_STATES.MAIN_MENU);
+    });
+
+    // Final Victory buttons
+    document.getElementById("btn-final-level-select").addEventListener("click", () => {
+      this.audio.playClick();
+      this.ui.updateSaveUI(this.save);
+      this.setState(GAME_STATES.LEVEL_SELECT);
+    });
+
+    document.getElementById("btn-final-replay").addEventListener("click", () => {
+      this.audio.playClick();
+      this.startLevel(5);
+    });
+
+    document.getElementById("btn-final-menu").addEventListener("click", () => {
+      this.audio.playClick();
+      this.setState(GAME_STATES.MAIN_MENU);
+    });
+
+    // Game Over buttons
+    document.getElementById("btn-gameover-restart").addEventListener("click", () => {
+      this.audio.playClick();
+      this.startLevel(this.currentLevelNum);
+    });
+
+    document.getElementById("btn-gameover-menu").addEventListener("click", () => {
+      this.audio.playClick();
+      this.setState(GAME_STATES.MAIN_MENU);
+    });
+
+    window.addEventListener("keydown", (e) => this.handleKeyDown(e));
+    window.addEventListener("keyup", (e) => this.handleKeyUp(e));
+    this.canvas.addEventListener("mousedown", (e) => this.handleCanvasClick(e));
+  }
+
+  toggleSound() {
+    this.save.soundEnabled = !this.save.soundEnabled;
+    this.audio.setEnabled(this.save.soundEnabled);
+    this.ui.saveData(this.save);
+    this.ui.updateSaveUI(this.save);
+  }
+
+  setState(newState) {
+    this.state = newState;
+    this.ui.showScreen(newState);
+  }
+
+  getStateForLevel(levelNum) {
+    return GAME_STATES[`LEVEL_${levelNum}`] || GAME_STATES.LEVEL_1;
+  }
+
+  startLevel(levelNum) {
+    if (document.activeElement && typeof document.activeElement.blur === "function") {
+      document.activeElement.blur();
+    }
+    this.audio.init();
+    this.currentLevelNum = levelNum;
+    this.save.currentLevel = levelNum;
+    this.ui.saveData(this.save);
+
+    this.levelData = LevelManager.buildLevel(levelNum);
+    this.player = new Player(this.levelData.playerSpawn.x, this.levelData.playerSpawn.y);
+    this.energyManager = this.levelData.energyManager;
+    this.selectedBlock = this.levelData.blocks[0] || null;
+    if (this.selectedBlock) this.selectedBlock.selected = true;
+
+    this.particles.clearDynamic();
+    this.score = 0;
+    this.elapsedTime = 0;
+    this.successfulPulses = 0;
+    this.perfectPulses = 0;
+    this.successfulLocks = 0;
+    this.mistakes = 0;
+    this.transientMessage = levelNum === 1 ? "Welcome to the Glacier Solenoid Facility!" : "";
+    this.transientTimer = levelNum === 1 ? 3.2 : 0;
+    this.input.left = false;
+    this.input.right = false;
+    this.input.jumpPressed = false;
+    this.ui.setRhythmFeedback("");
+
+    const playState = this.getStateForLevel(levelNum);
+    this.previousPlayState = playState;
+    this.setState(playState);
+    this.ui.updateHUD(this, 0);
+  }
+
+  togglePause() {
+    if (this.isPlaying()) {
+      this.previousPlayState = this.state;
+      this.input.left = false;
+      this.input.right = false;
+      this.setState(GAME_STATES.PAUSED);
+    } else if (this.state === GAME_STATES.PAUSED) {
+      this.setState(this.previousPlayState);
+    }
+  }
+
+  isPlaying() {
+    return (
+      this.state === GAME_STATES.LEVEL_1 ||
+      this.state === GAME_STATES.LEVEL_2 ||
+      this.state === GAME_STATES.LEVEL_3 ||
+      this.state === GAME_STATES.LEVEL_4 ||
+      this.state === GAME_STATES.LEVEL_5
+    );
+  }
+
+  handleKeyDown(e) {
+    const code = e.code;
+
+    if (
+      code === "Space" ||
+      code === "ArrowLeft" ||
+      code === "ArrowRight" ||
+      code === "ArrowUp" ||
+      code === "ArrowDown"
+    ) {
+      if (this.isPlaying()) e.preventDefault();
+    }
+
+    if (code === "Escape") {
+      if (this.isPlaying() || this.state === GAME_STATES.PAUSED) {
+        this.togglePause();
+      }
+      return;
+    }
+
+    if (!this.isPlaying()) return;
+
+    if (code === "KeyA" || code === "ArrowLeft") this.input.left = true;
+    if (code === "KeyD" || code === "ArrowRight") this.input.right = true;
+
+    if (e.repeat) return;
+
+    if (code === "Space") {
+      this.input.jumpPressed = true;
+    } else if (code === "KeyR") {
+      this.audio.playClick();
+      this.startLevel(this.currentLevelNum);
+    } else if (code === "KeyQ") {
+      this.handleFlipPolarity();
+    } else if (code === "KeyE") {
+      this.handleSolenoidInteract();
+    } else if (code === "KeyX") {
+      this.handlePulseTrigger();
+    }
+  }
+
+  handleKeyUp(e) {
+    const code = e.code;
+    if (code === "KeyA" || code === "ArrowLeft") this.input.left = false;
+    if (code === "KeyD" || code === "ArrowRight") this.input.right = false;
+  }
+
+  handleCanvasClick(e) {
+    this.audio.init();
+    if (!this.isPlaying() || !this.levelData) return;
+
+    const rect = this.canvas.getBoundingClientRect();
+    const mx = ((e.clientX - rect.left) / rect.width) * CANVAS_W;
+    const my = ((e.clientY - rect.top) / rect.height) * CANVAS_H;
+
+    for (const block of this.levelData.blocks) {
+      if (CollisionManager.pointInRect(mx, my, block, 10)) {
+        this.selectBlock(block);
+        this.audio.playSelect();
+        const lockTxt = block.polarityLocked ? " [LOCKED]" : " — Press [Q] to switch polarity!";
+        this.showTransient(`Selected ${block.id} (${block.polarity})${lockTxt}`, 2.2);
+        return;
+      }
+    }
+  }
+
+  selectBlock(block) {
+    for (const b of this.levelData.blocks) {
+      b.selected = b === block;
+    }
+    this.selectedBlock = block;
+  }
+
+  handleFlipPolarity() {
+    if (!this.levelData || !this.player) return;
+
+    const pcx = this.player.x + this.player.w / 2;
+    const pcy = this.player.y + this.player.h / 2;
+
+    let nearest = null;
+    let nearestDist = Infinity;
+    for (const b of this.levelData.blocks) {
+      if (b.lockedInSolenoid) continue;
+      const d = Math.hypot(b.x + b.w / 2 - pcx, b.y + b.h / 2 - pcy);
+      if (d < nearestDist) {
+        nearestDist = d;
+        nearest = b;
+      }
+    }
+
+    let target = this.selectedBlock;
+    if (
+      !target ||
+      target.lockedInSolenoid ||
+      (nearest &&
+        nearestDist <= 78 &&
+        Math.hypot(target.x + target.w / 2 - pcx, target.y + target.h / 2 - pcy) > 105)
+    ) {
+      target = nearest;
+    }
+
+    if (target) {
+      this.selectBlock(target);
+      target.flipPolarity(this.audio, this.particles, this);
+    }
+  }
+
+  handleSolenoidInteract() {
+    if (!this.levelData || !this.player) return;
+
+    const nearby = this.levelData.solenoids.find((s) => !s.locked && s.isPlayerInRange(this.player));
+    if (!nearby) {
+      this.showTransient("Move closer to a Solenoid mechanism to interact [E].", 2.0);
+      return;
+    }
+
+    for (const s of this.levelData.solenoids) {
+      if (s !== nearby) s.charging = false;
+    }
+
+    const res = nearby.tryStartCharging(this.audio, this.particles, this, this.levelData.solenoids);
+    if (!res.ok) {
+      this.showTransient(res.reason, 2.5);
+    } else if (!res.toggledOff) {
+      this.showTransient("Press X when the indicator enters the target zone.", 2.4);
+    }
+  }
+
+  handlePulseTrigger() {
+    if (!this.levelData) return;
+
+    const chargingSolenoid = this.levelData.solenoids.find((s) => s.charging && !s.locked);
+    if (!chargingSolenoid) {
+      this.showTransient("Align opposite blocks & press [E] at a Solenoid before pulsing [X]!", 2.2);
+      return;
+    }
+
+    const res = chargingSolenoid.triggerPulse(this.audio, this.particles, this);
+    if (!res) return;
+
+    if (res.rating === "PERFECT") {
+      this.ui.setRhythmFeedback("PERFECT! +100", "perfect");
+    } else if (res.rating === "GOOD") {
+      this.ui.setRhythmFeedback("GOOD! +60", "good");
+    } else {
+      this.ui.setRhythmFeedback("MISS! -20", "miss");
+    }
+
+    if (this.energyManager.isDepleted()) {
+      this.triggerGameOver("Magnetic energy depleted! Collect crystals to sustain pulses.");
+    }
+  }
+
+  addScore(delta) {
+    this.score = Math.max(0, this.score + delta);
+  }
+
+  showTransient(msg, duration = 2.0) {
+    this.transientMessage = msg;
+    this.transientTimer = duration;
+  }
+
+  computeContextualGuidance() {
+    if (!this.levelData) return { objective: "", banner: "" };
+
+    const activeSolenoid = this.levelData.solenoids.find((s) => !s.locked);
+    let objective = "Cross the stabilized bridge and reach the Exit Gate";
+    if (activeSolenoid) {
+      if (activeSolenoid.stages) {
+        objective = `Final Core Stage ${activeSolenoid.currentStage + 1}/3 (${activeSolenoid.pulsesCompleted}/${activeSolenoid.requiredPulses} pulses)`;
+      } else {
+        objective = `Solenoid ${activeSolenoid.id}: ${activeSolenoid.pulsesCompleted}/${activeSolenoid.requiredPulses} pulses`;
+      }
+    }
+
+    if (this.transientTimer > 0 && this.transientMessage) {
+      return { objective, banner: this.transientMessage };
+    }
+
+    if (this.currentLevelNum === 1) {
+      const s = this.levelData.solenoids[0];
+      if (s.locked) {
+        return { objective, banner: "Pin-lock activated! Cross the bridge!" };
+      }
+      if (s.charging) {
+        return {
+          objective,
+          banner: "Press X when the indicator enters the target zone.",
+        };
+      }
+      if (s.aligned) {
+        return { objective, banner: "Blocks aligned! Stand near the solenoid and press [E]." };
+      }
+      const b1 = this.levelData.blocks[0];
+      const b2 = this.levelData.blocks[1];
+      if (b1.polarity === b2.polarity) {
+        return { objective, banner: "Find the opposite polarity blocks." };
+      }
+      return { objective, banner: "Align both blocks with the solenoid." };
+    }
+
+    if (activeSolenoid) {
+      if (activeSolenoid.charging) {
+        return {
+          objective,
+          banner: `Rhythm active! Press [X] in zone (${activeSolenoid.pulsesCompleted}/${activeSolenoid.requiredPulses})`,
+        };
+      }
+      if (activeSolenoid.aligned) {
+        return { objective, banner: `Solenoid ${activeSolenoid.id} ready! Press [E] to charge!` };
+      }
+      if (activeSolenoid.blockFree && !activeSolenoid.isPowered(this.levelData.solenoids)) {
+        return { objective, banner: "Activate Towers 1 & 2 first to energize the Central Core!" };
+      }
+}
