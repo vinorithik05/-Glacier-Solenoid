@@ -1230,3 +1230,618 @@ class Bridge {
   }
 }
 
+/* ============================================================================
+ * 9. SOLENOID MECHANISM
+ * ============================================================================ */
+class Solenoid {
+  constructor({
+    id,
+    x,
+    y,
+    requiredPulses = 3,
+    pulseSpeed = 0.85,
+    goodWidth = 0.36,
+    perfectWidth = 0.12,
+    slotOffset = 65,
+    snapTolerance = 30,
+    requiredLeftPolarity = null,
+    requiredRightPolarity = null,
+    bridge = null,
+    pinLock = null,
+    secondaryBridge = null,
+    secondaryPinLock = null,
+    stepPulseThreshold = 0,
+    stages = null,
+    requiresSolenoids = null,
+  }) {
+    this.id = id;
+    this.x = x;
+    this.y = y;
+    this.requiredPulses = requiredPulses;
+    this.pulseSpeed = pulseSpeed;
+    this.goodWidth = goodWidth;
+    this.perfectWidth = perfectWidth;
+    this.slotOffset = slotOffset;
+    this.snapTolerance = snapTolerance;
+    this.requiredLeftPolarity = requiredLeftPolarity;
+    this.requiredRightPolarity = requiredRightPolarity;
+
+    this.bridge = bridge;
+    this.pinLock = pinLock;
+    this.secondaryBridge = secondaryBridge;
+    this.secondaryPinLock = secondaryPinLock;
+    this.stepPulseThreshold = stepPulseThreshold;
+    this.stepUnlocked = false;
+
+    // Multi-stage support (used by Level 5 Central Resonance Solenoid)
+    this.stages = stages; // Array of { requiredPulses, pulseSpeed, goodWidth, perfectWidth }
+    this.currentStage = 0;
+    this.requiresSolenoids = requiresSolenoids; // Array of Solenoid IDs that feed power here
+    this.blockFree = Boolean(requiresSolenoids && requiresSolenoids.length > 0);
+
+    if (this.stages && this.stages.length > 0) {
+      this.applyStage(0);
+    }
+
+    this.slotLeftX = x - slotOffset;
+    this.slotRightX = x + slotOffset;
+    this.leftBlock = null;
+    this.rightBlock = null;
+
+    this.aligned = false;
+    this.alignmentAwarded = false;
+    this.charging = false;
+    this.locked = false;
+    this.pulsesCompleted = 0;
+
+    this.cursor = 0.1;
+    this.cursorDir = 1;
+    this.plungerOffset = 0;
+    this.warningFlash = 0;
+    this.pulseFlash = 0;
+    this.lastFeedback = "";
+  }
+
+  applyStage(stageIdx) {
+    if (!this.stages || !this.stages[stageIdx]) return;
+    const st = this.stages[stageIdx];
+    this.currentStage = stageIdx;
+    this.requiredPulses = st.requiredPulses;
+    this.pulseSpeed = st.pulseSpeed;
+    this.goodWidth = st.goodWidth;
+    this.perfectWidth = st.perfectWidth;
+    this.pulsesCompleted = 0;
+  }
+
+  isPowered(allSolenoids) {
+    if (!this.requiresSolenoids || this.requiresSolenoids.length === 0) return true;
+    return this.requiresSolenoids.every((reqId) => {
+      const target = allSolenoids.find((s) => s.id === reqId);
+      return target && target.locked;
+    });
+  }
+
+  isPlayerInRange(player) {
+    const pcx = player.x + player.w / 2;
+    const pcy = player.y + player.h / 2;
+    return Math.abs(pcx - this.x) <= 115 && Math.abs(pcy - (this.y - 35)) <= 105;
+  }
+
+  evaluateSlots(blocks, particles, game, allSolenoids) {
+    if (this.locked) {
+      this.aligned = true;
+      return;
+    }
+
+    if (this.blockFree) {
+      this.aligned = this.isPowered(allSolenoids);
+      return;
+    }
+
+    let foundLeft = null;
+    let foundRight = null;
+    let bestLeftDist = Infinity;
+    let bestRightDist = Infinity;
+
+    for (const b of blocks) {
+      if (b.lockedInSolenoid && b !== this.leftBlock && b !== this.rightBlock) continue;
+      if (Math.abs(b.y + b.h - this.y) > 22) continue;
+
+      const bcx = b.x + b.w / 2;
+      const dLeft = Math.abs(bcx - this.slotLeftX);
+      const dRight = Math.abs(bcx - this.slotRightX);
+
+      if (dLeft <= this.snapTolerance && dLeft < bestLeftDist) {
+        bestLeftDist = dLeft;
+        foundLeft = b;
+      }
+      if (dRight <= this.snapTolerance && dRight < bestRightDist && b !== foundLeft) {
+        bestRightDist = dRight;
+        foundRight = b;
+      }
+    }
+
+    this.leftBlock = foundLeft;
+    this.rightBlock = foundRight;
+
+    // Gentle magnetic snap when close and not actively being pushed away
+    if (this.leftBlock && !this.leftBlock.lockedInSolenoid && !this.leftBlock.beingPushed) {
+      const targetX = this.slotLeftX - this.leftBlock.w / 2;
+      if (Math.abs(this.leftBlock.x - targetX) > 1 && Math.abs(this.leftBlock.x - targetX) < 15) {
+        this.leftBlock.x += (targetX - this.leftBlock.x) * 0.12;
+      }
+    }
+    if (this.rightBlock && !this.rightBlock.lockedInSolenoid && !this.rightBlock.beingPushed) {
+      const targetX = this.slotRightX - this.rightBlock.w / 2;
+      if (Math.abs(this.rightBlock.x - targetX) > 1 && Math.abs(this.rightBlock.x - targetX) < 15) {
+        this.rightBlock.x += (targetX - this.rightBlock.x) * 0.12;
+      }
+    }
+
+    if (this.leftBlock && this.rightBlock) {
+      const opposite = this.leftBlock.polarity !== this.rightBlock.polarity;
+      const leftMatch = !this.requiredLeftPolarity || this.leftBlock.polarity === this.requiredLeftPolarity;
+      const rightMatch = !this.requiredRightPolarity || this.rightBlock.polarity === this.requiredRightPolarity;
+
+      if (opposite && leftMatch && rightMatch) {
+        this.aligned = true;
+        if (!this.alignmentAwarded) {
+          this.alignmentAwarded = true;
+          game.addScore(50);
+          particles.emitBurst(this.x, this.y - 36, {
+            count: 16,
+            color: "#a855f7",
+            speedMin: 40,
+            speedMax: 150,
+          });
+        }
+      } else {
+        this.aligned = false;
+        this.charging = false;
+        if (!opposite) {
+          this.leftBlock.repelFlash = 0.5;
+          this.rightBlock.repelFlash = 0.5;
+        }
+      }
+    } else {
+      this.aligned = false;
+      this.charging = false;
+    }
+  }
+
+  tryStartCharging(audio, particles, game, allSolenoids) {
+    if (this.locked) return { ok: false, reason: "Already locked." };
+
+    if (this.blockFree) {
+      if (!this.isPowered(allSolenoids)) {
+        this.warningFlash = 0.8;
+        audio.playError();
+        return { ok: false, reason: "Lock Solenoid Towers 1 & 2 first to power the Central Core!" };
+      }
+      if (this.charging) {
+        this.charging = false;
+        return { ok: true, toggledOff: true };
+      }
+      this.charging = true;
+      audio.playSolenoidCharge();
+      particles.emitWave(this.x, this.y - 54, "#a855f7", 85, 0.5);
+      return { ok: true, toggledOff: false };
+    }
+
+    if (!this.leftBlock || !this.rightBlock) {
+      this.warningFlash = 0.8;
+      audio.playError();
+      particles.emitBurst(this.x, this.y - 36, { count: 10, color: "#f43f5e" });
+      return { ok: false, reason: "Place magnetic blocks in both left and right slots!" };
+    }
+
+    if (this.leftBlock.polarity === this.rightBlock.polarity) {
+      this.warningFlash = 1.0;
+      audio.playError();
+      game.addScore(-10);
+      game.mistakes += 1;
+      this.leftBlock.vx = -140;
+      this.rightBlock.vx = 140;
+      particles.emitBurst(this.x, this.y - 32, { count: 14, color: "#f43f5e" });
+      return { ok: false, reason: "Same polarity repels! Flip a block [Q] or reposition (-10 pts)." };
+    }
+
+    if (
+      (this.requiredLeftPolarity && this.leftBlock.polarity !== this.requiredLeftPolarity) ||
+      (this.requiredRightPolarity && this.rightBlock.polarity !== this.requiredRightPolarity)
+    ) {
+      this.warningFlash = 1.0;
+      audio.playError();
+      game.addScore(-10);
+      game.mistakes += 1;
+      particles.emitBurst(this.x, this.y - 32, { count: 14, color: "#f59e0b" });
+      return {
+        ok: false,
+        reason: `Slots require (${this.requiredLeftPolarity}) Left & (${this.requiredRightPolarity}) Right! (-10 pts)`,
+      };
+    }
+
+    if (this.charging) {
+      this.charging = false;
+      return { ok: true, toggledOff: true };
+    }
+
+    this.leftBlock.x = this.slotLeftX - this.leftBlock.w / 2;
+    this.rightBlock.x = this.slotRightX - this.rightBlock.w / 2;
+    this.charging = true;
+    audio.playSolenoidCharge();
+    particles.emitWave(this.x, this.y - 52, "#a855f7", 75, 0.45);
+    return { ok: true, toggledOff: false };
+  }
+
+  triggerPulse(audio, particles, game) {
+    if (!this.charging || this.locked) return null;
+
+    const dist = Math.abs(this.cursor - 0.5);
+    const perfectHalf = this.perfectWidth / 2;
+    const goodHalf = this.goodWidth / 2;
+
+    if (dist <= perfectHalf) {
+      this.pulsesCompleted += 1;
+      this.plungerOffset = 14;
+      this.pulseFlash = 1.0;
+      this.lastFeedback = "PERFECT";
+      game.successfulPulses += 1;
+      game.perfectPulses += 1;
+      game.addScore(100);
+      game.energyManager.consumePulse("PERFECT");
+      audio.playPulse("PERFECT");
+      particles.emitWave(this.x, this.y - 54, "#facc15", 125, 0.6);
+      particles.emitBurst(this.x, this.y - 54, { count: 22, color: "#facc15", speedMax: 220 });
+      this.checkProgress(audio, particles, game);
+      return { rating: "PERFECT", points: 100 };
+    }
+
+    if (dist <= goodHalf) {
+      this.pulsesCompleted += 1;
+      this.plungerOffset = 10;
+      this.pulseFlash = 0.8;
+      this.lastFeedback = "GOOD";
+      game.successfulPulses += 1;
+      game.addScore(60);
+      game.energyManager.consumePulse("GOOD");
+      audio.playPulse("GOOD");
+      particles.emitWave(this.x, this.y - 54, "#38bdf8", 105, 0.5);
+      particles.emitBurst(this.x, this.y - 54, { count: 15, color: "#38bdf8", speedMax: 180 });
+      this.checkProgress(audio, particles, game);
+      return { rating: "GOOD", points: 60 };
+    }
+
+    // MISS
+    this.warningFlash = 0.9;
+    this.lastFeedback = "MISS";
+    game.mistakes += 1;
+    game.addScore(-20);
+    game.energyManager.consumePulse("MISS");
+    audio.playPulse("MISS");
+    particles.emitBurst(this.x, this.y - 54, { count: 14, color: "#f43f5e", speedMax: 170 });
+    return { rating: "MISS", points: -20 };
+  }
+
+  checkProgress(audio, particles, game) {
+    // Two-step bridge support (Levels 2 & 3)
+    if (
+      this.stepPulseThreshold > 0 &&
+      !this.stepUnlocked &&
+      this.pulsesCompleted >= this.stepPulseThreshold &&
+      this.pulsesCompleted < this.requiredPulses
+    ) {
+      this.stepUnlocked = true;
+      if (this.bridge && !this.bridge.active) {
+        this.bridge.activate();
+        audio.playBridgeActivate();
+        game.addScore(200);
+        particles.emitBurst(this.bridge.x + 20, this.bridge.y, {
+          count: 20,
+          color: "#67e8f9",
+          speedMax: 190,
+        });
+        game.showTransient("Step 1 Bridge Extended! Complete remaining pulses for Section 2!", 2.4);
+      }
+      if (this.pinLock && this.secondaryPinLock) {
+        // First pin-lock locks immediately on Step 1
+        this.pinLock.update(0.1, 1, true);
+        audio.playPinLock();
+        game.successfulLocks += 1;
+        game.addScore(150);
+      }
+    }
+
+    if (this.pulsesCompleted >= this.requiredPulses) {
+      // Multi-stage progression (Level 5)
+      if (this.stages && this.currentStage < this.stages.length - 1) {
+        const nextStage = this.currentStage + 1;
+        this.applyStage(nextStage);
+        audio.playPinLock();
+        game.addScore(150);
+        game.successfulLocks += 1;
+        particles.emitWave(this.x, this.y - 54, "#34d399", 145, 0.7);
+        game.showTransient(
+          `Stage ${nextStage} Complete! Stage ${nextStage + 1} Pulse Speed Increased!`,
+          2.5
+        );
+        return;
+      }
+
+      // Final lock for this solenoid
+      this.locked = true;
+      this.charging = false;
+      if (this.leftBlock) this.leftBlock.lockedInSolenoid = true;
+      if (this.rightBlock) this.rightBlock.lockedInSolenoid = true;
+
+      audio.playPinLock();
+      game.successfulLocks += 1;
+      game.addScore(150);
+
+      if (this.secondaryBridge) {
+        if (this.bridge && !this.bridge.active) {
+          this.bridge.activate();
+        }
+        this.secondaryBridge.activate();
+        audio.playBridgeActivate();
+        game.addScore(200);
+        particles.emitWave(
+          (this.secondaryPinLock || this.pinLock).x,
+          (this.secondaryPinLock || this.pinLock).y - 20,
+          "#34d399",
+          140,
+          0.7
+        );
+      } else if (this.bridge) {
+        this.bridge.activate();
+        audio.playBridgeActivate();
+        game.addScore(200);
+        particles.emitWave(this.pinLock.x, this.pinLock.y - 20, "#34d399", 135, 0.7);
+        particles.emitBurst(this.bridge.x + 20, this.bridge.y, {
+          count: 26,
+          color: "#67e8f9",
+          speedMax: 210,
+        });
+      } else if (this.pinLock) {
+        particles.emitWave(this.pinLock.x, this.pinLock.y - 20, "#34d399", 135, 0.7);
+        game.showTransient("Tower Solenoid Locked! Central Resonance Core Energized!", 2.4);
+      }
+    }
+  }
+
+  update(dt, player, blocks, particles, game, allSolenoids) {
+    if (this.warningFlash > 0) this.warningFlash = Math.max(0, this.warningFlash - dt * 2.2);
+    if (this.pulseFlash > 0) this.pulseFlash = Math.max(0, this.pulseFlash - dt * 2.4);
+    if (this.plungerOffset > 0) this.plungerOffset = Math.max(0, this.plungerOffset - dt * 32);
+
+    this.evaluateSlots(blocks, particles, game, allSolenoids);
+
+    if (this.charging && !this.isPlayerInRange(player)) {
+      this.charging = false;
+    }
+
+    if (this.charging && !this.locked) {
+      this.cursor += this.cursorDir * this.pulseSpeed * dt * 2;
+      if (this.cursor >= 1) {
+        this.cursor = 1;
+        this.cursorDir = -1;
+      } else if (this.cursor <= 0) {
+        this.cursor = 0;
+        this.cursorDir = 1;
+      }
+    }
+
+    if (this.pinLock) {
+      if (this.secondaryPinLock && this.stepPulseThreshold > 0) {
+        const step1Locked = this.stepUnlocked || this.locked;
+        const step1Prog = Math.min(1, this.pulsesCompleted / this.stepPulseThreshold);
+        this.pinLock.update(dt, step1Prog, step1Locked);
+
+        const step2Rem = Math.max(1, this.requiredPulses - this.stepPulseThreshold);
+        const step2Prog = this.stepUnlocked
+          ? Math.max(0, Math.min(1, (this.pulsesCompleted - this.stepPulseThreshold) / step2Rem))
+          : 0;
+        this.secondaryPinLock.update(dt, step2Prog, this.locked);
+      } else {
+        this.pinLock.update(dt, this.pulsesCompleted / this.requiredPulses, this.locked);
+      }
+    }
+  }
+
+  render(ctx, time, player, allSolenoids) {
+    ctx.save();
+
+    // Conduit line linking solenoid to PinLock
+    if (this.pinLock) {
+      ctx.strokeStyle = this.locked
+        ? "#34d399"
+        : this.charging
+        ? "#a855f7"
+        : "rgba(56, 189, 248, 0.35)";
+      ctx.lineWidth = this.locked || this.charging ? 3.5 : 2;
+      ctx.beginPath();
+      ctx.moveTo(this.x, this.y - 8);
+      ctx.lineTo(this.pinLock.x, this.y - 8);
+      ctx.lineTo(this.pinLock.x, this.pinLock.y - 10);
+      ctx.stroke();
+    }
+
+    if (!this.blockFree) {
+      const renderSlot = (sx, block, reqPol) => {
+        const hasValid = block && this.aligned;
+        const hasSameError = this.leftBlock && this.rightBlock && !this.aligned;
+        ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+        ctx.strokeStyle = hasSameError
+          ? "#f43f5e"
+          : hasValid
+          ? "#a855f7"
+          : reqPol === "+"
+          ? "rgba(255, 77, 109, 0.72)"
+          : reqPol === "-"
+          ? "rgba(56, 189, 248, 0.72)"
+          : "rgba(103, 232, 249, 0.55)";
+        ctx.lineWidth = 2;
+        roundRectPath(ctx, sx - 25, this.y - 6, 50, 8, 3);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.strokeStyle = "rgba(148, 163, 184, 0.45)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(sx - 23, this.y - 14);
+        ctx.lineTo(sx - 23, this.y - 6);
+        ctx.moveTo(sx + 23, this.y - 14);
+        ctx.lineTo(sx + 23, this.y - 6);
+        ctx.stroke();
+
+        if (reqPol) {
+          ctx.font = "900 11px Consolas, monospace";
+          ctx.textAlign = "center";
+          ctx.fillStyle = reqPol === "+" ? "#ff758f" : "#7dd3fc";
+          ctx.fillText(reqPol === "+" ? "+" : "−", sx, this.y - 17);
+        }
+      };
+      renderSlot(this.slotLeftX, this.leftBlock, this.requiredLeftPolarity);
+      renderSlot(this.slotRightX, this.rightBlock, this.requiredRightPolarity);
+
+      // Gantry Archway
+      const archY = this.y - 82;
+      ctx.strokeStyle = "#334155";
+      ctx.lineWidth = 7;
+      ctx.beginPath();
+      ctx.moveTo(this.slotLeftX - 34, this.y);
+      ctx.lineTo(this.slotLeftX - 34, archY + 14);
+      ctx.lineTo(this.slotRightX + 34, archY + 14);
+      ctx.lineTo(this.slotRightX + 34, this.y);
+      ctx.stroke();
+    } else {
+      // Central Resonance Tower Pillar (Level 5)
+      ctx.fillStyle = "#1e293b";
+      ctx.strokeStyle = this.locked ? "#34d399" : this.aligned ? "#c084fc" : "#475569";
+      ctx.lineWidth = 2.5;
+      roundRectPath(ctx, this.x - 16, this.y - 82, 32, 82, 5);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    const archY = this.y - 82;
+    const coilW = 54;
+    const coilH = 38;
+    const coilX = this.x - coilW / 2;
+    const coilY = archY - 4;
+
+    if (this.warningFlash > 0) {
+      ctx.shadowColor = "#f43f5e";
+      ctx.shadowBlur = 22;
+    } else if (this.charging || this.locked) {
+      ctx.shadowColor = this.locked ? "#34d399" : "#a855f7";
+      ctx.shadowBlur = 18 + Math.sin(time * 8) * 5;
+    }
+
+    ctx.fillStyle = "#0f172a";
+    ctx.strokeStyle = this.locked
+      ? "#34d399"
+      : this.warningFlash > 0
+      ? "#f43f5e"
+      : this.aligned
+      ? "#c084fc"
+      : "#38bdf8";
+    ctx.lineWidth = 2.4;
+    roundRectPath(ctx, coilX, coilY, coilW, coilH, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    for (let i = 0; i < 5; i++) {
+      const wx = coilX + 8 + i * 9;
+      ctx.fillStyle = this.charging ? "#c084fc" : this.locked ? "#34d399" : "#38bdf8";
+      roundRectPath(ctx, wx, coilY + 5, 5, coilH - 10, 2);
+      ctx.fill();
+    }
+
+    // Animated Central Plunger
+    const plungerY = coilY - 12 + this.plungerOffset + (this.locked ? 10 : 0);
+    ctx.fillStyle = "#e2e8f0";
+    ctx.strokeStyle = "#67e8f9";
+    ctx.lineWidth = 1.5;
+    roundRectPath(ctx, this.x - 8, plungerY, 16, 18, 3);
+    ctx.fill();
+    ctx.stroke();
+
+    // Energy arcs
+    if (!this.blockFree && this.aligned && this.leftBlock && this.rightBlock) {
+      ctx.strokeStyle = this.locked ? "rgba(52, 211, 153, 0.75)" : "rgba(192, 132, 252, 0.85)";
+      ctx.lineWidth = 2.2;
+      const jitter = Math.sin(time * 24) * 3;
+      ctx.beginPath();
+      ctx.moveTo(this.slotLeftX, this.y - 24);
+      ctx.quadraticCurveTo(this.x - 24, this.y - 54 + jitter, this.x, coilY + coilH);
+      ctx.moveTo(this.slotRightX, this.y - 24);
+      ctx.quadraticCurveTo(this.x + 24, this.y - 54 - jitter, this.x, coilY + coilH);
+      ctx.stroke();
+    }
+
+    // Diegetic Rhythm Pulse Gauge
+    if (this.charging && !this.locked) {
+      const barW = 130;
+      const barH = 12;
+      const bx = this.x - barW / 2;
+      const by = archY - 34;
+
+      ctx.fillStyle = "rgba(5, 14, 30, 0.92)";
+      ctx.strokeStyle = "#a855f7";
+      ctx.lineWidth = 1.6;
+      roundRectPath(ctx, bx - 4, by - 4, barW + 8, barH + 8, 6);
+      ctx.fill();
+      ctx.stroke();
+
+      const gw = barW * this.goodWidth;
+      ctx.fillStyle = "rgba(56, 189, 248, 0.45)";
+      ctx.fillRect(bx + (barW - gw) / 2, by, gw, barH);
+
+      const pw = barW * this.perfectWidth;
+      ctx.fillStyle = "rgba(250, 204, 21, 0.88)";
+      ctx.fillRect(bx + (barW - pw) / 2, by, pw, barH);
+
+      const cx = bx + this.cursor * barW;
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(cx - 2.5, by - 3, 5, barH + 6);
+    }
+
+    // World-space prompt
+    if (!this.locked && this.isPlayerInRange(player)) {
+      ctx.font = "800 11px Segoe UI, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillStyle = this.charging ? "#facc15" : this.aligned ? "#e9d5ff" : "#94b8d8";
+      let label = "ALIGN (+) AND (−) BLOCKS";
+      if (this.blockFree) {
+        label = !this.isPowered(allSolenoids)
+          ? "LOCK TOWERS 1 & 2 FIRST"
+          : this.charging
+          ? `STAGE ${this.currentStage + 1}/${this.stages.length} — [X] IN ZONE!`
+          : "PRESS [E] FOR FINAL SEQUENCE";
+      } else if (this.charging) {
+        label = "PRESS [X] IN ZONE!";
+      } else if (this.aligned) {
+        label = "PRESS [E] TO CHARGE";
+      }
+      ctx.fillText(label, this.x, archY - 46);
+    }
+
+    // Pulse pips above coil
+    for (let i = 0; i < this.requiredPulses; i++) {
+      const px = this.x - ((this.requiredPulses - 1) * 14) / 2 + i * 14;
+      const py = archY - 18;
+      ctx.fillStyle = i < this.pulsesCompleted ? "#34d399" : "#0f172a";
+      ctx.strokeStyle = i < this.pulsesCompleted ? "#ffffff" : "#64748b";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+
+    ctx.restore();
+  }
+}
+
