@@ -2300,4 +2300,215 @@ class LevelManager {
     };
   }
 
+  static buildLevel3() {
+    const solids = [
+      { x: 0, y: 540, w: 500, h: 180, style: "glacier" },
+      { x: 52, y: 456, w: 115, h: 20, style: "ice" },
+      { x: 375, y: 456, w: 115, h: 20, style: "ice" },
+      { x: 720, y: 540, w: 230, h: 180, style: "glacier" },
+      // Narrow passage overhang on Central Ridge
+      { x: 760, y: 410, w: 155, h: 35, style: "glacier" },
+      { x: 1165, y: 540, w: 115, h: 180, style: "glacier" },
+    ].map((p) => this.makePlatform(p));
+
+    const crevasses = [
+      { x: 500, y: 540, w: 220, h: 180 },
+      { x: 950, y: 540, w: 215, h: 180 },
+    ];
+
+    const bridge1 = new Bridge({ x: 496, y: 540, w: 228, h: 22 });
+    const bridge2 = new Bridge({ x: 946, y: 540, w: 223, h: 22 });
+    const pinLock1 = new PinLock({ x: 472, y: 540, label: "LOCK-1" });
+    const pinLock2 = new PinLock({ x: 924, y: 540, label: "LOCK-2" });
+
+    const solenoid1 = new Solenoid({
+      id: 1,
+      x: 272,
+      y: 540,
+      requiredPulses: 5,
+      pulseSpeed: 1.24,
+      goodWidth: 0.28,
+      perfectWidth: 0.095,
+      slotOffset: 58,
+      snapTolerance: 26,
+      bridge: bridge1,
+      pinLock: pinLock1,
+      secondaryBridge: bridge2,
+      secondaryPinLock: pinLock2,
+      stepPulseThreshold: 2,
+    });
+
+    const blocks = [
+      new MagneticBlock({ id: "B1", x: 90, y: 414, polarity: "+", homeX: 90, homeY: 414 }),
+      new MagneticBlock({ id: "B2", x: 410, y: 414, polarity: "+", homeX: 410, homeY: 414 }),
+    ];
+
+    const cornices = [
+      new SnowCornice({
+        x: 135,
+        y: 506,
+        w: 54,
+        h: 34,
+        minX: 115,
+        maxX: 460,
+        baseSpeed: 135,
+        pauseDuration: 1.15,
+        pattern: "patrol",
+      }),
+      new SnowCornice({
+        x: 735,
+        y: 506,
+        w: 58,
+        h: 34,
+        minX: 725,
+        maxX: 942,
+        baseSpeed: 145,
+        pauseDuration: 1.2,
+        pattern: "surge",
+      }),
+    ];
+
+    const energyManager = new MagneticEnergyManager({
+      initialEnergy: 100,
+      pulseCost: 5,
+      missCost: 14,
+      limited: false,
+      crystals: [
+        { x: 100, y: 418, value: 25 },
+        { x: 830, y: 495, value: 25 },
+      ],
+    });
+
+    return {
+      levelNum: 3,
+      title: "Shearing Front",
+      difficulty: "Medium",
+      theme: "shearing",
+      windX: -48,
+      stormMode: true,
+      playerSpawn: { x: 18, y: 490 },
+      solids,
+      crevasses,
+      bridges: [bridge1, bridge2],
+      pinLocks: [pinLock1, pinLock2],
+      solenoids: [solenoid1],
+      blocks,
+      cornices,
+      fallingIce: [],
+      energyManager,
+      exitGate: { x: 1196, y: 450, w: 54, h: 90 },
+    };
+  }
+
+  static buildLevel4() {
+    const solids = [
+      { x: 0, y: 540, w: 380, h: 180, style: "cave" },
+      { x: 35, y: 458, w: 115, h: 20, style: "ice" },
+      { x: 280, y: 452, w: 92, h: 20, style: "unstable", unstable: true },
+      { x: 595, y: 540, w: 355, h: 180, style: "cave" },
+      { x: 645, y: 452, w: 100, h: 20, style: "unstable", unstable: true },
+      { x: 845, y: 456, w: 100, h: 20, style: "ice" },
+      { x: 1160, y: 540, w: 120, h: 180, style: "cave" },
+    ].map((p) => this.makePlatform(p));
+
+    const crevasses = [
+      { x: 380, y: 540, w: 215, h: 180 },
+      { x: 950, y: 540, w: 210, h: 180 },
+    ];
+
+    const bridge1 = new Bridge({ x: 376, y: 540, w: 223, h: 22 });
+    const pinLock1 = new PinLock({ x: 356, y: 540, label: "LOCK-1" });
+    const solenoid1 = new Solenoid({
+      id: 1,
+      x: 205,
+      y: 540,
+      requiredPulses: 3,
+      pulseSpeed: 1.32,
+      goodWidth: 0.25,
+      perfectWidth: 0.085,
+      slotOffset: 56,
+      snapTolerance: 24,
+      bridge: bridge1,
+      pinLock: pinLock1,
+    });
+
+    const bridge2 = new Bridge({ x: 946, y: 540, w: 218, h: 22 });
+    const pinLock2 = new PinLock({ x: 926, y: 540, label: "LOCK-2" });
+    const solenoid2 = new Solenoid({
+      id: 2,
+      x: 775,
+      y: 540,
+      requiredPulses: 4,
+      pulseSpeed: 1.42,
+      goodWidth: 0.24,
+      perfectWidth: 0.08,
+      slotOffset: 56,
+      snapTolerance: 24,
+      requiredLeftPolarity: "+",
+      requiredRightPolarity: "-",
+      bridge: bridge2,
+      pinLock: pinLock2,
+    });
+
+    const blocks = [
+      new MagneticBlock({ id: "B1", x: 65, y: 416, polarity: "+", homeX: 65, homeY: 416, polarityLocked: true }),
+      new MagneticBlock({ id: "B2", x: 315, y: 498, polarity: "+", homeX: 315, homeY: 498 }),
+      new MagneticBlock({ id: "B3", x: 615, y: 498, polarity: "-", homeX: 615, homeY: 498, polarityLocked: true }),
+      new MagneticBlock({ id: "B4", x: 878, y: 414, polarity: "-", homeX: 878, homeY: 414 }),
+    ];
+
+    const cornices = [
+      new SnowCornice({
+        x: 620,
+        y: 506,
+        w: 54,
+        h: 34,
+        minX: 604,
+        maxX: 938,
+        baseSpeed: 152,
+        pauseDuration: 0.95,
+        pattern: "patrol",
+      }),
+    ];
+
+    const fallingIce = [
+      new FallingIce({ x: 118, ceilingY: 34, triggerRadius: 80, cooldown: 3.4 }),
+      new FallingIce({ x: 478, ceilingY: 34, triggerRadius: 90, cooldown: 3.1 }),
+      new FallingIce({ x: 765, ceilingY: 34, triggerRadius: 85, cooldown: 3.5 }),
+    ];
+
+    const energyManager = new MagneticEnergyManager({
+      initialEnergy: 75,
+      pulseCost: 8,
+      missCost: 18,
+      limited: true,
+      crystals: [
+        { x: 315, y: 412, value: 28 },
+        { x: 478, y: 496, value: 28 },
+        { x: 685, y: 412, value: 28 },
+        { x: 895, y: 418, value: 28 },
+      ],
+    });
+
+    return {
+      levelNum: 4,
+      title: "Polarity Collapse",
+      difficulty: "Hard",
+      theme: "cave",
+      windX: -32,
+      stormMode: false,
+      playerSpawn: { x: 16, y: 490 },
+      solids,
+      crevasses,
+      bridges: [bridge1, bridge2],
+      pinLocks: [pinLock1, pinLock2],
+      solenoids: [solenoid1, solenoid2],
+      blocks,
+      cornices,
+      fallingIce,
+      energyManager,
+      exitGate: { x: 1196, y: 450, w: 54, h: 90 },
+    };
+  }
+
 }
