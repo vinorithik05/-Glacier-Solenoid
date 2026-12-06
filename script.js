@@ -1060,3 +1060,173 @@ class MagneticBlock {
   }
 }
 
+/* ============================================================================
+ * 7. PIN-LOCK MECHANISM
+ * ============================================================================ */
+class PinLock {
+  constructor({ x, y, label = "PIN-LOCK" }) {
+    this.x = x;
+    this.y = y;
+    this.label = label;
+    this.progress = 0;
+    this.locked = false;
+    this.slideAnim = 0;
+  }
+
+  update(dt, pulseProgress, isLocked) {
+    this.progress = pulseProgress;
+    this.locked = isLocked;
+    const target = isLocked ? 1 : pulseProgress * 0.65;
+    this.slideAnim += (target - this.slideAnim) * Math.min(1, dt * 10);
+  }
+
+  render(ctx) {
+    ctx.save();
+    const cx = this.x;
+    const cy = this.y;
+
+    ctx.fillStyle = "#1e293b";
+    ctx.strokeStyle = this.locked ? "#34d399" : "#64748b";
+    ctx.lineWidth = 2;
+    roundRectPath(ctx, cx - 18, cy - 36, 36, 36, 6);
+    ctx.fill();
+    ctx.stroke();
+
+    const pinOffset = this.slideAnim * 14;
+    ctx.fillStyle = this.locked ? "#34d399" : "#38bdf8";
+    ctx.shadowColor = this.locked ? "#34d399" : "#38bdf8";
+    ctx.shadowBlur = this.locked ? 12 : 6;
+    roundRectPath(ctx, cx - 6, cy - 31 + pinOffset, 12, 18, 3);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.fillStyle = this.locked ? "#34d399" : "#f59e0b";
+    ctx.beginPath();
+    ctx.arc(cx, cy - 42, 4, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.font = "700 9px Consolas, monospace";
+    ctx.fillStyle = this.locked ? "#6ee7b7" : "#cbd5e1";
+    ctx.textAlign = "center";
+    ctx.fillText(this.locked ? "LOCKED" : this.label, cx, cy - 50);
+
+    ctx.restore();
+  }
+}
+
+/* ============================================================================
+ * 8. ICE BRIDGE
+ * ============================================================================ */
+class Bridge {
+  constructor({ x, y, w, h = 22, dramaticWave = false }) {
+    this.x = x;
+    this.y = y;
+    this.w = w;
+    this.h = h;
+    this.dramaticWave = dramaticWave;
+    this.active = false;
+    this.progress = 0;
+    this.waveX = 0;
+    this.segments = Math.max(6, Math.round(w / 30));
+  }
+
+  activate() {
+    this.active = true;
+    this.waveX = 0;
+  }
+
+  isSolid() {
+    return this.active && this.progress >= 0.72;
+  }
+
+  getSolidRect() {
+    return { x: this.x, y: this.y, w: this.w, h: this.h };
+  }
+
+  update(dt, particles) {
+    if (!this.active) return;
+    if (this.progress < 1) {
+      const prev = this.progress;
+      this.progress = Math.min(1, this.progress + dt * (this.dramaticWave ? 0.85 : 1.0));
+      this.waveX = this.progress;
+      if (Math.floor(prev * 12) !== Math.floor(this.progress * 12)) {
+        const px = this.x + this.w * this.progress;
+        particles.emitBurst(px, this.y + 8, {
+          count: this.dramaticWave ? 10 : 6,
+          color: this.dramaticWave ? "#c084fc" : "#67e8f9",
+          speedMin: 35,
+          speedMax: 135,
+          gravity: 150,
+        });
+      }
+    }
+  }
+
+  render(ctx, time) {
+    ctx.save();
+
+    if (!this.active) {
+      ctx.strokeStyle = "rgba(56, 189, 248, 0.25)";
+      ctx.setLineDash([8, 8]);
+      ctx.lineWidth = 2;
+      ctx.strokeRect(this.x, this.y + 2, this.w, this.h - 4);
+      ctx.setLineDash([]);
+      ctx.restore();
+      return;
+    }
+
+    const builtW = this.w * this.progress;
+    const segW = this.w / this.segments;
+
+    ctx.strokeStyle = this.dramaticWave ? "rgba(192, 132, 252, 0.9)" : "rgba(168, 85, 247, 0.75)";
+    ctx.lineWidth = this.dramaticWave ? 5 : 4;
+    ctx.beginPath();
+    ctx.moveTo(this.x, this.y + this.h - 3);
+    ctx.lineTo(this.x + builtW, this.y + this.h - 3);
+    ctx.stroke();
+
+    for (let i = 0; i < this.segments; i++) {
+      const sx = this.x + i * segW;
+      const segProgress = Math.max(0, Math.min(1, (builtW - i * segW) / segW));
+      if (segProgress <= 0) continue;
+
+      const curH = this.h * segProgress;
+      const grad = ctx.createLinearGradient(sx, this.y, sx, this.y + curH);
+      grad.addColorStop(0, "#cffafe");
+      grad.addColorStop(0.45, this.dramaticWave ? "#67e8f9" : "#38bdf8");
+      grad.addColorStop(1, this.dramaticWave ? "#6d28d9" : "#0369a1");
+
+      ctx.fillStyle = grad;
+      ctx.strokeStyle = "rgba(224, 242, 254, 0.85)";
+      ctx.lineWidth = 1.4;
+      roundRectPath(ctx, sx + 1, this.y, segW - 2, curH, 4);
+      ctx.fill();
+      ctx.stroke();
+
+      const shimmer = 0.25 + 0.2 * Math.sin(time * 3 + i * 0.7);
+      ctx.fillStyle = `rgba(255, 255, 255, ${shimmer})`;
+      ctx.fillRect(sx + 4, this.y + 3, Math.max(2, segW - 10), 4);
+    }
+
+    // Traveling energy wave for final/dramatic bridge
+    if (this.dramaticWave && this.progress >= 1) {
+      const wavePos = ((time * 1.4) % 1) * this.w;
+      const waveGrad = ctx.createRadialGradient(
+        this.x + wavePos,
+        this.y + this.h / 2,
+        2,
+        this.x + wavePos,
+        this.y + this.h / 2,
+        42
+      );
+      waveGrad.addColorStop(0, "rgba(255, 255, 255, 0.85)");
+      waveGrad.addColorStop(0.4, "rgba(192, 132, 252, 0.55)");
+      waveGrad.addColorStop(1, "rgba(56, 189, 248, 0)");
+      ctx.fillStyle = waveGrad;
+      ctx.fillRect(this.x, this.y - 10, this.w, this.h + 20);
+    }
+
+    ctx.restore();
+  }
+}
+
