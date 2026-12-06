@@ -4101,3 +4101,66 @@ class Game {
   }
 }
 
+/* ============================================================================
+ * HELPERS
+ * ============================================================================ */
+function roundRectPath(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.lineTo(x + w - rad, y);
+  ctx.quadraticCurveTo(x + w, y, x + w, y + rad);
+  ctx.lineTo(x + w, y + h - rad);
+  ctx.quadraticCurveTo(x + w, y + h, x + w - rad, y + h);
+  ctx.lineTo(x + rad, y + h);
+  ctx.quadraticCurveTo(x, y + h, x, y + h - rad);
+  ctx.lineTo(x, y + rad);
+  ctx.quadraticCurveTo(x, y, x + rad, y);
+  ctx.closePath();
+}
+
+function drawMountainLayer(ctx, baseY, peakH, color, alpha, xs) {
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  ctx.fillStyle = color;
+  ctx.beginPath();
+  ctx.moveTo(0, CANVAS_H);
+  for (let i = 0; i < xs.length; i++) {
+    const x = xs[i];
+    const y = i % 2 === 0 ? baseY : baseY - peakH * (0.65 + ((i * 37) % 35) / 100);
+    ctx.lineTo(x, y);
+  }
+  ctx.lineTo(CANVAS_W, CANVAS_H);
+  ctx.closePath();
+  ctx.fill();
+  ctx.restore();
+}
+
+function drawIceCrystalCluster(ctx, x, groundY, color) {
+  ctx.save();
+  ctx.fillStyle = color;
+  ctx.globalAlpha = 0.36;
+  ctx.beginPath();
+  ctx.moveTo(x - 10, groundY);
+  ctx.lineTo(x - 4, groundY - 26);
+  ctx.lineTo(x + 2, groundY);
+  ctx.moveTo(x, groundY);
+  ctx.lineTo(x + 7, groundY - 36);
+  ctx.lineTo(x + 14, groundY);
+  ctx.fill();
+  ctx.restore();
+}
+
+function formatTime(seconds) {
+  const s = Math.max(0, Math.floor(seconds));
+  const mins = String(Math.floor(s / 60)).padStart(2, "0");
+  const secs = String(s % 60).padStart(2, "0");
+  return `${mins}:${secs}`;
+}
+
+/* ============================================================================
+ * BOOTSTRAP
+ * ============================================================================ */
+window.addEventListener("DOMContentLoaded", () => {
+  window.glacierSolenoidGame = new Game();
+});
