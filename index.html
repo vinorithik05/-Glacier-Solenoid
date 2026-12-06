@@ -285,7 +285,217 @@
         </div>
       </section>
 
+      <!-- ================= LEVEL SELECT ================= -->
+      <section id="screen-level-select" class="overlay-screen">
+        <div class="menu-card wide-card level-select-card">
+          <div class="screen-header">
+            <h2>SELECT EXPEDITION</h2>
+            <p class="screen-sub">Clear each sector in sequence to unlock the deeper glacier mechanisms</p>
+          </div>
+
+          <div id="level-cards-grid" class="level-cards-5">
+            <!-- Level 1 -->
+            <div class="level-card" id="card-level-1">
+              <div class="level-card-top">
+                <span class="level-num">SECTOR 01</span>
+                <span class="diff-badge easy">EASY &bull; TUTORIAL</span>
+              </div>
+              <h3>1. Frozen Awakening</h3>
+              <p class="level-desc">Controlled glacier lab. Learn polarity switching, solenoid alignment, and 3 calm pulses.</p>
+              <div class="level-meta">
+                <span><strong id="lvl1-status">🔓 Available</strong></span>
+                <span>Best: <strong id="lvl1-best">0</strong></span>
+              </div>
+              <button id="btn-play-level-1" class="ice-btn primary small" data-level="1">
+                <span id="btn-play-level-1-text" class="btn-text">LAUNCH</span>
+              </button>
+            </div>
+
+            <!-- Level 2 -->
+            <div class="level-card locked" id="card-level-2">
+              <div class="level-card-top">
+                <span class="level-num">SECTOR 02</span>
+                <span class="diff-badge easy-med">EASY-MEDIUM</span>
+              </div>
+              <h3>2. Crevasse Crossing</h3>
+              <p class="level-desc">Wide alpine glacier with 3 blocks, slot polarity constraints, and a 2-step bridge sequence.</p>
+              <div class="level-meta">
+                <span><strong id="lvl2-status">🔒 Locked</strong></span>
+                <span>Best: <strong id="lvl2-best">0</strong></span>
+              </div>
+              <button id="btn-play-level-2" class="ice-btn primary small" data-level="2" disabled>
+                <span id="btn-play-level-2-text" class="btn-text">LOCKED</span>
+              </button>
+            </div>
+
+            <!-- Level 3 -->
+            <div class="level-card locked" id="card-level-3">
+              <div class="level-card-top">
+                <span class="level-num">SECTOR 03</span>
+                <span class="diff-badge medium">MEDIUM</span>
+              </div>
+              <h3>3. Shearing Front</h3>
+              <p class="level-desc">Dark glacier corridor. Avoid telegraphing snow cornices and complete 5 pulses across two spans.</p>
+              <div class="level-meta">
+                <span><strong id="lvl3-status">🔒 Locked</strong></span>
+                <span>Best: <strong id="lvl3-best">0</strong></span>
+              </div>
+              <button id="btn-play-level-3" class="ice-btn primary small" data-level="3" disabled>
+                <span id="btn-play-level-3-text" class="btn-text">LOCKED</span>
+              </button>
+            </div>
+
+            <!-- Level 4 -->
+            <div class="level-card locked" id="card-level-4">
+              <div class="level-card-top">
+                <span class="level-num">SECTOR 04</span>
+                <span class="diff-badge hard">HARD</span>
+              </div>
+              <h3>4. Polarity Collapse</h3>
+              <p class="level-desc">Unstable ice cave. Dual independent solenoids, 4 blocks, cracking ledges, falling ice &amp; limited energy.</p>
+              <div class="level-meta">
+                <span><strong id="lvl4-status">🔒 Locked</strong></span>
+                <span>Best: <strong id="lvl4-best">0</strong></span>
+              </div>
+              <button id="btn-play-level-4" class="ice-btn primary small" data-level="4" disabled>
+                <span id="btn-play-level-4-text" class="btn-text">LOCKED</span>
+              </button>
+            </div>
+
+            <!-- Level 5 -->
+            <div class="level-card locked" id="card-level-5">
+              <div class="level-card-top">
+                <span class="level-num">SECTOR 05</span>
+                <span class="diff-badge very-hard">VERY HARD</span>
+              </div>
+              <h3>5. Final Magnetic Bridge</h3>
+              <p class="level-desc">Massive mountain core. Dual towers, 3-stage central pulse sequence, dynamic cornices &amp; tight energy.</p>
+              <div class="level-meta">
+                <span><strong id="lvl5-status">🔒 Locked</strong></span>
+                <span>Best: <strong id="lvl5-best">0</strong></span>
+              </div>
+              <button id="btn-play-level-5" class="ice-btn primary small" data-level="5" disabled>
+                <span id="btn-play-level-5-text" class="btn-text">LOCKED</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="screen-footer">
+            <button id="btn-lvl-back" class="ice-btn">
+              <span class="btn-text">BACK TO MENU</span>
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= PAUSE OVERLAY ================= -->
+      <section id="screen-paused" class="overlay-screen">
+        <div class="menu-card compact-card">
+          <h2 class="overlay-title">EXPEDITION PAUSED</h2>
+          <p class="screen-sub">Physics, hazards, and solenoid timing are suspended</p>
+          <div class="menu-buttons">
+            <button id="btn-resume" class="ice-btn primary"><span class="btn-text">RESUME</span></button>
+            <button id="btn-pause-restart" class="ice-btn"><span class="btn-text">RESTART LEVEL</span></button>
+            <button id="btn-pause-sound" class="ice-btn secondary"><span id="btn-pause-sound-label" class="btn-text">SOUND: ON</span></button>
+            <button id="btn-pause-menu" class="ice-btn danger"><span class="btn-text">MAIN MENU</span></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= LEVEL COMPLETE OVERLAY ================= -->
+      <section id="screen-level-complete" class="overlay-screen">
+        <div class="menu-card compact-card victory-card">
+          <div class="status-tag success">SOLENOID ARRAY STABILIZED</div>
+          <h2 class="overlay-title">LEVEL COMPLETED</h2>
+          <p id="victory-level-name" class="screen-sub">Level 1 – Frozen Awakening</p>
+
+          <div class="rank-banner">
+            <span id="res-rank-badge" class="rank-badge rank-s">S RANK</span>
+            <span id="res-rank-label" class="rank-desc">Excellent performance</span>
+          </div>
+
+          <div class="results-grid">
+            <div class="result-item">
+              <span class="res-label">COMPLETION TIME</span>
+              <span id="res-time" class="res-value">00:00</span>
+            </div>
+            <div class="result-item">
+              <span class="res-label">SCORE</span>
+              <span id="res-score" class="res-value gold">0</span>
+            </div>
+            <div class="result-item">
+              <span class="res-label">PERFECT / PULSES</span>
+              <span id="res-pulses" class="res-value cyan">0</span>
+            </div>
+            <div class="result-item">
+              <span class="res-label">MISTAKES</span>
+              <span id="res-mistakes" class="res-value red">0</span>
+            </div>
+          </div>
+
+          <div class="menu-buttons">
+            <button id="btn-next-level" class="ice-btn primary"><span class="btn-text">NEXT LEVEL</span></button>
+            <button id="btn-victory-replay" class="ice-btn"><span class="btn-text">REPLAY</span></button>
+            <button id="btn-victory-menu" class="ice-btn secondary"><span class="btn-text">MAIN MENU</span></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= FINAL VICTORY OVERLAY ================= -->
+      <section id="screen-final-victory" class="overlay-screen">
+        <div class="menu-card compact-card final-victory-card">
+          <div class="status-tag success">ALL 5 SECTORS CONQUERED</div>
+          <h2 class="overlay-title final-title">GLACIER SOLENOID MASTER!</h2>
+          <p class="screen-sub final-sub">YOU HAVE CONQUERED THE FROZEN FRONTIER!</p>
+
+          <div class="rank-banner">
+            <span id="final-rank-badge" class="rank-badge rank-s">S RANK</span>
+            <span id="final-rank-label" class="rank-desc">Excellent performance</span>
+          </div>
+
+          <div class="results-grid">
+            <div class="result-item">
+              <span class="res-label">TOTAL SCORE</span>
+              <span id="final-total-score" class="res-value gold">0</span>
+            </div>
+            <div class="result-item">
+              <span class="res-label">TOTAL TIME</span>
+              <span id="final-total-time" class="res-value">00:00</span>
+            </div>
+            <div class="result-item">
+              <span class="res-label">PERFECT PULSES</span>
+              <span id="final-perfect-pulses" class="res-value cyan">0</span>
+            </div>
+            <div class="result-item">
+              <span class="res-label">SUCCESSFUL LOCKS</span>
+              <span id="final-locks" class="res-value">0</span>
+            </div>
+          </div>
+
+          <div class="menu-buttons">
+            <button id="btn-final-level-select" class="ice-btn primary"><span class="btn-text">LEVEL SELECT</span></button>
+            <button id="btn-final-replay" class="ice-btn"><span class="btn-text">REPLAY LEVEL 5</span></button>
+            <button id="btn-final-menu" class="ice-btn secondary"><span class="btn-text">MAIN MENU</span></button>
+          </div>
+        </div>
+      </section>
+
+      <!-- ================= GAME OVER OVERLAY ================= -->
+      <section id="screen-game-over" class="overlay-screen">
+        <div class="menu-card compact-card gameover-card">
+          <div class="status-tag fail">CRITICAL FAILURE</div>
+          <h2 class="overlay-title">MISSION FAILED</h2>
+          <p id="gameover-reason" class="failure-reason">Fell into a glacial crevasse.</p>
+
+          <div class="menu-buttons">
+            <button id="btn-gameover-restart" class="ice-btn primary"><span class="btn-text">RESTART LEVEL</span></button>
+            <button id="btn-gameover-menu" class="ice-btn secondary"><span class="btn-text">MAIN MENU</span></button>
+          </div>
+        </div>
+      </section>
     </div>
   </div>
+
+  <script src="script.js"></script>
 </body>
 </html>
