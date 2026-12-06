@@ -1845,3 +1845,289 @@ class Solenoid {
   }
 }
 
+/* ============================================================================
+ * 10. MOVING SNOW CORNICE HAZARD
+ * ============================================================================ */
+class SnowCornice {
+  constructor({
+    x,
+    y,
+    w = 58,
+    h = 34,
+    minX,
+    maxX,
+    baseSpeed = 145,
+    pauseDuration = 0.9,
+    pattern = "patrol", // "patrol" | "surge" | "oscillate"
+  }) {
+    this.x = x;
+    this.y = y;
+    this.baseY = y;
+    this.w = w;
+    this.h = h;
+    this.minX = minX;
+    this.maxX = maxX;
+    this.baseSpeed = baseSpeed;
+    this.pauseDuration = pauseDuration;
+    this.pattern = pattern;
+
+    this.dir = 1;
+    this.pauseTimer = 0.7;
+    this.speedPhase = Math.random() * Math.PI * 2;
+    this.warningActive = true;
+  }
+
+  update(dt, particles, audio) {
+    this.speedPhase += dt * 2.6;
+
+    if (this.pattern === "oscillate") {
+      this.y = this.baseY + Math.sin(this.speedPhase * 1.1) * 14;
+    }
+
+    if (this.pauseTimer > 0) {
+      this.pauseTimer -= dt;
+      this.warningActive = true;
+      if (Math.random() < 0.48) {
+        const emitX = this.dir > 0 ? this.x + this.w : this.x;
+        particles.emitBurst(emitX, this.y + this.h / 2, {
+          count: 2,
+          color: "#fbbf24",
+          speedMin: 25,
+          speedMax: 75,
+          sizeMin: 2,
+          sizeMax: 3.5,
+          lifeMin: 0.2,
+          lifeMax: 0.4,
+          gravity: 40,
+        });
+      }
+      return;
+    }
+
+    this.warningActive = false;
+    let speedMultiplier = 0.72 + 0.55 * (0.5 + 0.5 * Math.sin(this.speedPhase));
+    if (this.pattern === "surge") {
+      speedMultiplier = 1.25 + 0.45 * Math.max(0, Math.sin(this.speedPhase * 1.5));
+    }
+
+    const vx = this.dir * this.baseSpeed * speedMultiplier;
+    this.x += vx * dt;
+
+    if (Math.random() < 0.3) {
+      particles.emitBurst(this.x + this.w / 2, this.y + this.h - 4, {
+        count: 1,
+        color: "#e0f2fe",
+        speedMin: 15,
+        speedMax: 50,
+        sizeMin: 2,
+        sizeMax: 4,
+        lifeMin: 0.2,
+        lifeMax: 0.45,
+        gravity: 80,
+      });
+    }
+
+    if (this.x >= this.maxX - this.w) {
+      this.x = this.maxX - this.w;
+      this.dir = -1;
+      this.pauseTimer = this.pauseDuration;
+      audio.playCorniceMove();
+    } else if (this.x <= this.minX) {
+      this.x = this.minX;
+      this.dir = 1;
+      this.pauseTimer = this.pauseDuration;
+      audio.playCorniceMove();
+    }
+  }
+
+  render(ctx, time) {
+    ctx.save();
+
+    // Patrol track indicator
+    ctx.strokeStyle = "rgba(244, 63, 94, 0.28)";
+    ctx.setLineDash([6, 6]);
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(this.minX, this.baseY + this.h / 2);
+    ctx.lineTo(this.maxX, this.baseY + this.h / 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // Flashing warning lights at track endpoints
+    const lightBlink = 0.4 + 0.6 * Math.abs(Math.sin(time * 9));
+    for (const lx of [this.minX + 4, this.maxX - 4]) {
+      ctx.fillStyle = this.warningActive
+        ? `rgba(250, 204, 21, ${lightBlink})`
+        : "rgba(244, 63, 94, 0.45)";
+      ctx.beginPath();
+      ctx.arc(lx, this.baseY + this.h / 2, 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Collision boundary
+    ctx.strokeStyle = this.warningActive
+      ? `rgba(250, 204, 21, ${0.55 + 0.35 * Math.sin(time * 12)})`
+      : "rgba(251, 113, 133, 0.78)";
+    ctx.lineWidth = 1.8;
+    roundRectPath(ctx, this.x - 2, this.y - 2, this.w + 4, this.h + 4, 8);
+    ctx.stroke();
+
+    // Jagged snow cornice mass
+    const grad = ctx.createLinearGradient(this.x, this.y, this.x, this.y + this.h);
+    grad.addColorStop(0, "#f8fafc");
+    grad.addColorStop(0.55, "#bae6fd");
+    grad.addColorStop(1, "#38bdf8");
+
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(this.x + 6, this.y + this.h);
+    ctx.lineTo(this.x, this.y + this.h * 0.55);
+    ctx.lineTo(this.x + this.w * 0.22, this.y + 4);
+    ctx.lineTo(this.x + this.w * 0.48, this.y + 10);
+    ctx.lineTo(this.x + this.w * 0.7, this.y);
+    ctx.lineTo(this.x + this.w, this.y + this.h * 0.45);
+    ctx.lineTo(this.x + this.w - 5, this.y + this.h);
+    ctx.closePath();
+    ctx.fill();
+
+    // Countdown ring/bar during warning pause
+    if (this.warningActive && this.pauseDuration > 0) {
+      const ratio = Math.max(0, Math.min(1, this.pauseTimer / this.pauseDuration));
+      ctx.fillStyle = "rgba(15, 23, 42, 0.85)";
+      ctx.fillRect(this.x + 4, this.y - 11, this.w - 8, 5);
+      ctx.fillStyle = "#facc15";
+      ctx.fillRect(this.x + 4, this.y - 11, (this.w - 8) * (1 - ratio), 5);
+    }
+
+    ctx.fillStyle = this.warningActive ? "#f59e0b" : "#e11d48";
+    ctx.font = "900 11px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(this.dir > 0 ? "⚠ ▶" : "◀ ⚠", this.x + this.w / 2, this.y + this.h * 0.68);
+
+    ctx.restore();
+  }
+}
+
+/* ============================================================================
+ * 11. FALLING ICE HAZARD (Levels 4 & 5)
+ * ============================================================================ */
+class FallingIce {
+  constructor({ x, ceilingY = 36, w = 26, h = 40, triggerRadius = 95, cooldown = 3.2 }) {
+    this.x = x;
+    this.ceilingY = ceilingY;
+    this.y = ceilingY;
+    this.w = w;
+    this.h = h;
+    this.triggerRadius = triggerRadius;
+    this.cooldown = cooldown;
+    this.state = "hanging"; // "hanging" | "warning" | "falling" | "respawning"
+    this.timer = 0;
+    this.vy = 0;
+  }
+
+  update(dt, player, solids, particles, audio) {
+    if (this.state === "hanging") {
+      const pcx = player.x + player.w / 2;
+      const icx = this.x + this.w / 2;
+      if (Math.abs(pcx - icx) <= this.triggerRadius && player.y > this.ceilingY) {
+        this.state = "warning";
+        this.timer = 0.75;
+        audio.playIceCrack();
+      }
+    } else if (this.state === "warning") {
+      this.timer -= dt;
+      if (Math.random() < 0.4) {
+        particles.emitBurst(this.x + this.w / 2, this.y + this.h, {
+          count: 1,
+          color: "#bae6fd",
+          speedMin: 15,
+          speedMax: 45,
+          sizeMin: 1.5,
+          sizeMax: 3,
+          lifeMin: 0.25,
+          lifeMax: 0.45,
+          gravity: 220,
+        });
+      }
+      if (this.timer <= 0) {
+        this.state = "falling";
+        this.vy = 120;
+      }
+    } else if (this.state === "falling") {
+      this.vy = Math.min(780, this.vy + 1150 * dt);
+      this.y += this.vy * dt;
+
+      let impacted = false;
+      for (const s of solids) {
+        if (CollisionManager.aabb(this, s)) {
+          impacted = true;
+          break;
+        }
+      }
+      if (impacted || this.y > CANVAS_H) {
+        particles.emitBurst(this.x + this.w / 2, this.y + this.h / 2, {
+          count: 16,
+          color: "#e0f2fe",
+          speedMin: 50,
+          speedMax: 180,
+          gravity: 280,
+        });
+        audio.playIceCrack();
+        this.state = "respawning";
+        this.timer = this.cooldown;
+        this.y = this.ceilingY;
+        this.vy = 0;
+      }
+    } else if (this.state === "respawning") {
+      this.timer -= dt;
+      if (this.timer <= 0) {
+        this.state = "hanging";
+      }
+    }
+  }
+
+  canHurtPlayer() {
+    return this.state === "falling";
+  }
+
+  render(ctx, time) {
+    if (this.state === "respawning") return;
+    ctx.save();
+
+    const shake = this.state === "warning" ? Math.sin(time * 45) * 2.5 : 0;
+    const dx = this.x + shake;
+
+    // Telegraph laser/warning line below icicle
+    if (this.state === "warning") {
+      ctx.strokeStyle = "rgba(250, 204, 21, 0.45)";
+      ctx.setLineDash([5, 5]);
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(this.x + this.w / 2, this.y + this.h);
+      ctx.lineTo(this.x + this.w / 2, 540);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    const grad = ctx.createLinearGradient(dx, this.y, dx, this.y + this.h);
+    grad.addColorStop(0, "#7dd3fc");
+    grad.addColorStop(0.6, "#bae6fd");
+    grad.addColorStop(1, "#ffffff");
+
+    ctx.fillStyle = grad;
+    ctx.strokeStyle = this.state === "warning" ? "#facc15" : "#38bdf8";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(dx, this.y);
+    ctx.lineTo(dx + this.w, this.y);
+    ctx.lineTo(dx + this.w * 0.72, this.y + this.h * 0.65);
+    ctx.lineTo(dx + this.w * 0.5, this.y + this.h);
+    ctx.lineTo(dx + this.w * 0.25, this.y + this.h * 0.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.restore();
+  }
+}
+
