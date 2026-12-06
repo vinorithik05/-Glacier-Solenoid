@@ -868,3 +868,195 @@ class Player {
   }
 }
 
+/* ============================================================================
+ * 6. MAGNETIC BLOCK
+ * ============================================================================ */
+class MagneticBlock {
+  constructor({ id, x, y, polarity = "+", homeX = x, homeY = y, polarityLocked = false }) {
+    this.id = id;
+    this.x = x;
+    this.y = y;
+    this.homeX = homeX;
+    this.homeY = homeY;
+    this.w = 42;
+    this.h = 42;
+    this.vx = 0;
+    this.vy = 0;
+    this.polarity = polarity; // "+" or "-"
+    this.polarityLocked = polarityLocked;
+    this.onGround = false;
+    this.selected = false;
+    this.lockedInSolenoid = false;
+    this.beingPushed = false;
+    this.flipAnim = 0;
+    this.repelFlash = 0;
+  }
+
+  flipPolarity(audio, particles, game) {
+    if (this.lockedInSolenoid) return false;
+    if (this.polarityLocked) {
+      audio.playError();
+      this.repelFlash = 0.6;
+      if (game) game.showTransient(`Block ${this.id} has a LOCKED polarity core — reposition it instead!`, 2.2);
+      return false;
+    }
+    this.polarity = this.polarity === "+" ? "-" : "+";
+    this.flipAnim = 1;
+    audio.playPolaritySwitch(this.polarity);
+    particles.emitBurst(this.x + this.w / 2, this.y + this.h / 2, {
+      count: 14,
+      color: this.polarity === "+" ? "#ff4d6d" : "#38bdf8",
+      speedMin: 45,
+      speedMax: 150,
+    });
+    return true;
+  }
+
+  tryPush(dx, solids, blocks) {
+    if (this.lockedInSolenoid) return false;
+    const prevX = this.x;
+    this.x += dx;
+
+    if (this.x < 18) this.x = 18;
+    if (this.x + this.w > CANVAS_W - 18) this.x = CANVAS_W - 18 - this.w;
+
+    for (const s of solids) {
+      if (CollisionManager.aabb(this, s)) {
+        this.x = dx > 0 ? s.x - this.w : s.x + s.w;
+      }
+    }
+
+    for (const other of blocks) {
+      if (other === this) continue;
+      if (CollisionManager.aabb(this, other)) {
+        this.x = dx > 0 ? other.x - this.w : other.x + other.w;
+      }
+    }
+
+    return Math.abs(this.x - prevX) > 0.05;
+  }
+
+  update(dt, solids, blocks, particles) {
+    if (this.flipAnim > 0) this.flipAnim = Math.max(0, this.flipAnim - dt * 3.5);
+    if (this.repelFlash > 0) this.repelFlash = Math.max(0, this.repelFlash - dt * 2.5);
+
+    if (this.lockedInSolenoid) {
+      this.vx = 0;
+      this.vy = 0;
+      this.beingPushed = false;
+      return;
+    }
+
+    this.vy = Math.min(720, this.vy + 1100 * dt);
+
+    if (Math.abs(this.vx) > 1) {
+      this.tryPush(this.vx * dt, solids, blocks);
+      this.vx *= Math.pow(0.015, dt);
+    } else {
+      this.vx = 0;
+    }
+
+    this.y += this.vy * dt;
+    this.onGround = false;
+    for (const s of solids) {
+      if (CollisionManager.aabb(this, s)) {
+        if (this.vy > 0) {
+          this.y = s.y - this.h;
+          this.vy = 0;
+          this.onGround = true;
+        } else if (this.vy < 0) {
+          this.y = s.y + s.h;
+          this.vy = 0;
+        }
+      }
+    }
+
+    if (this.y > CANVAS_H + 30) {
+      this.x = this.homeX;
+      this.y = this.homeY;
+      this.vx = 0;
+      this.vy = 0;
+      particles.emitBurst(this.x + this.w / 2, this.y + this.h / 2, {
+        count: 18,
+        color: "#67e8f9",
+        speedMin: 40,
+        speedMax: 160,
+      });
+    }
+    this.beingPushed = false;
+  }
+
+  render(ctx, time) {
+    const cx = this.x + this.w / 2;
+    const cy = this.y + this.h / 2;
+    const isPos = this.polarity === "+";
+
+    const primary = isPos ? "#ff4d6d" : "#38bdf8";
+    const fillDark = isPos ? "#4c0f22" : "#0b2948";
+    const fillLight = isPos ? "#881337" : "#0e4a78";
+
+    ctx.save();
+
+    if (this.selected && !this.lockedInSolenoid) {
+      const pulse = 3 + Math.sin(time * 6) * 1.8;
+      ctx.strokeStyle = "#facc15";
+      ctx.lineWidth = 2;
+      ctx.setLineDash([6, 4]);
+      roundRectPath(ctx, this.x - pulse, this.y - pulse, this.w + pulse * 2, this.h + pulse * 2, 10);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
+    ctx.shadowColor = this.repelFlash > 0 ? "#ef4444" : primary;
+    ctx.shadowBlur = 14 + this.flipAnim * 16;
+
+    const bodyGrad = ctx.createLinearGradient(this.x, this.y, this.x + this.w, this.y + this.h);
+    bodyGrad.addColorStop(0, fillLight);
+    bodyGrad.addColorStop(1, fillDark);
+    ctx.fillStyle = bodyGrad;
+    ctx.strokeStyle = primary;
+    ctx.lineWidth = 2.4;
+    roundRectPath(ctx, this.x, this.y, this.w, this.h, 8);
+    ctx.fill();
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.22)";
+    ctx.lineWidth = 1;
+    roundRectPath(ctx, this.x + 4, this.y + 4, this.w - 8, this.h - 8, 5);
+    ctx.stroke();
+
+    ctx.fillStyle = "#cbd5e1";
+    const rivets = [
+      [this.x + 7, this.y + 7],
+      [this.x + this.w - 7, this.y + 7],
+      [this.x + 7, this.y + this.h - 7],
+      [this.x + this.w - 7, this.y + this.h - 7],
+    ];
+    for (const [rx, ry] of rivets) {
+      ctx.beginPath();
+      ctx.arc(rx, ry, 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = isPos ? "#ffe4e6" : "#e0f2fe";
+    ctx.font = "900 24px Segoe UI, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(isPos ? "+" : "−", cx, cy + 1);
+
+    if (this.lockedInSolenoid) {
+      ctx.fillStyle = "#34d399";
+      ctx.beginPath();
+      ctx.arc(this.x + this.w - 6, this.y + 6, 4, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (this.polarityLocked) {
+      ctx.fillStyle = "#f59e0b";
+      ctx.font = "900 9px Consolas, monospace";
+      ctx.fillText("🔒", this.x + this.w - 7, this.y + 8);
+    }
+
+    ctx.restore();
+  }
+}
+
