@@ -2660,3 +2660,361 @@ class LevelManager {
   }
 }
 
+/* ============================================================================
+ * 13. HUD MANAGER & PERSISTENCE
+ * ============================================================================ */
+class HUDManager {
+  constructor() {
+    this.screens = {
+      [GAME_STATES.MAIN_MENU]: document.getElementById("screen-main-menu"),
+      [GAME_STATES.HOW_TO_PLAY]: document.getElementById("screen-how-to-play"),
+      [GAME_STATES.LEVEL_SELECT]: document.getElementById("screen-level-select"),
+      [GAME_STATES.SOUND_SETTINGS]: document.getElementById("screen-sound-settings"),
+      [GAME_STATES.PAUSED]: document.getElementById("screen-paused"),
+      [GAME_STATES.LEVEL_COMPLETE]: document.getElementById("screen-level-complete"),
+      [GAME_STATES.FINAL_VICTORY]: document.getElementById("screen-final-victory"),
+      [GAME_STATES.GAME_OVER]: document.getElementById("screen-game-over"),
+    };
+
+    this.hud = document.getElementById("hud");
+    this.hudLevelBadge = document.getElementById("hud-level-badge");
+    this.hudLevelName = document.getElementById("hud-level-name");
+    this.hudObjective = document.getElementById("hud-objective");
+    this.hudHealthFill = document.getElementById("hud-health-fill");
+    this.hudHealthText = document.getElementById("hud-health-text");
+    this.hudEnergyFill = document.getElementById("hud-energy-fill");
+    this.hudEnergyText = document.getElementById("hud-energy-text");
+    this.hudPulseLabel = document.getElementById("hud-pulse-label");
+    this.hudPulsePips = document.getElementById("hud-pulse-pips");
+    this.hudBridgeFill = document.getElementById("hud-bridge-fill");
+    this.hudBridgeText = document.getElementById("hud-bridge-text");
+
+    this.rhythmWrap = document.getElementById("rhythm-bar-wrap");
+    this.rhythmLabel = document.getElementById("rhythm-label");
+    this.rhythmGood = document.getElementById("rhythm-good-zone");
+    this.rhythmPerfect = document.getElementById("rhythm-perfect-zone");
+    this.rhythmCursor = document.getElementById("rhythm-cursor");
+    this.rhythmFeedback = document.getElementById("rhythm-feedback");
+
+    this.hudScore = document.getElementById("hud-score");
+    this.hudTimer = document.getElementById("hud-timer");
+    this.hudSoundBtn = document.getElementById("hud-sound-btn");
+    this.contextBanner = document.getElementById("hud-context-banner");
+    this.contextText = document.getElementById("hud-context-text");
+
+    this.hudSelectedChip = document.getElementById("hud-selected-block");
+    this.hudSelectedId = document.getElementById("hud-selected-id");
+    this.hudSelectedPolarity = document.getElementById("hud-selected-polarity");
+
+    // Menu & progression nodes
+    this.menuTotalScore = document.getElementById("menu-total-score");
+    this.menuLevelsCleared = document.getElementById("menu-levels-cleared");
+    this.btnSoundLabel = document.getElementById("btn-sound-label");
+    this.btnPauseSoundLabel = document.getElementById("btn-pause-sound-label");
+
+    // Sound settings nodes
+    this.settingMasterLabel = document.getElementById("setting-master-label");
+    this.settingAmbientLabel = document.getElementById("setting-ambient-label");
+    this.settingVolumeSlider = document.getElementById("setting-volume-slider");
+    this.settingVolumeVal = document.getElementById("setting-volume-val");
+
+    // Level complete nodes
+    this.victoryLevelName = document.getElementById("victory-level-name");
+    this.resRankBadge = document.getElementById("res-rank-badge");
+    this.resRankLabel = document.getElementById("res-rank-label");
+    this.resTime = document.getElementById("res-time");
+    this.resScore = document.getElementById("res-score");
+    this.resPulses = document.getElementById("res-pulses");
+    this.resMistakes = document.getElementById("res-mistakes");
+    this.btnNextLevel = document.getElementById("btn-next-level");
+
+    // Final victory nodes
+    this.finalRankBadge = document.getElementById("final-rank-badge");
+    this.finalRankLabel = document.getElementById("final-rank-label");
+    this.finalTotalScore = document.getElementById("final-total-score");
+    this.finalTotalTime = document.getElementById("final-total-time");
+    this.finalPerfectPulses = document.getElementById("final-perfect-pulses");
+    this.finalLocks = document.getElementById("final-locks");
+
+    this.gameoverReason = document.getElementById("gameover-reason");
+    this.feedbackTimer = 0;
+  }
+
+  loadSave() {
+    const defaults = {
+      currentLevel: 1,
+      unlockedLevel: 1,
+      completedLevels: [],
+      bestScores: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+      bestTimes: { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 },
+      totalScore: 0,
+      soundEnabled: true,
+      ambientEnabled: true,
+      volume: 0.65,
+    };
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (!raw) return defaults;
+      const parsed = JSON.parse(raw);
+      const completed = Array.isArray(parsed.completedLevels) ? parsed.completedLevels : [];
+      const bestScores = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+      const bestTimes = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
+      for (let i = 1; i <= 5; i++) {
+        bestScores[i] = parsed.bestScores?.[i] || 0;
+        bestTimes[i] = parsed.bestTimes?.[i] || 0;
+      }
+      return {
+        currentLevel: parsed.currentLevel || 1,
+        unlockedLevel: Math.max(1, Math.min(5, parsed.unlockedLevel || 1)),
+        completedLevels: completed,
+        bestScores,
+        bestTimes,
+        totalScore: Object.values(bestScores).reduce((a, b) => a + b, 0),
+        soundEnabled: parsed.soundEnabled !== undefined ? Boolean(parsed.soundEnabled) : true,
+        ambientEnabled: parsed.ambientEnabled !== undefined ? Boolean(parsed.ambientEnabled) : true,
+        volume: typeof parsed.volume === "number" ? parsed.volume : 0.65,
+      };
+    } catch {
+      return defaults;
+    }
+  }
+
+  saveData(save) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(save));
+    } catch {
+      // Ignore storage errors
+    }
+  }
+
+  showScreen(state) {
+    Object.values(this.screens).forEach((el) => {
+      if (el) el.classList.remove("active");
+    });
+
+    if (this.screens[state]) {
+      this.screens[state].classList.add("active");
+    }
+
+    const inGameplay =
+      state === GAME_STATES.LEVEL_1 ||
+      state === GAME_STATES.LEVEL_2 ||
+      state === GAME_STATES.LEVEL_3 ||
+      state === GAME_STATES.LEVEL_4 ||
+      state === GAME_STATES.LEVEL_5 ||
+      state === GAME_STATES.PAUSED;
+
+    this.hud.classList.toggle("hidden", !inGameplay);
+    this.hud.setAttribute("aria-hidden", String(!inGameplay));
+  }
+
+  updateSaveUI(save) {
+    const cleared = save.completedLevels.length;
+    this.menuTotalScore.textContent = String(save.totalScore);
+    this.menuLevelsCleared.textContent = `${cleared} / 5`;
+
+    for (let lvl = 1; lvl <= 5; lvl++) {
+      const card = document.getElementById(`card-level-${lvl}`);
+      const statusEl = document.getElementById(`lvl${lvl}-status`);
+      const bestEl = document.getElementById(`lvl${lvl}-best`);
+      const btn = document.getElementById(`btn-play-level-${lvl}`);
+      const btnText = document.getElementById(`btn-play-level-${lvl}-text`);
+
+      const unlocked = lvl <= save.unlockedLevel;
+      const done = save.completedLevels.includes(lvl);
+
+      card.classList.toggle("locked", !unlocked);
+      card.classList.toggle("completed", done);
+
+      if (done) {
+        statusEl.textContent = "✓ Completed";
+        btn.disabled = false;
+        btnText.textContent = "REPLAY";
+      } else if (unlocked) {
+        statusEl.textContent = "🔓 Unlocked";
+        btn.disabled = false;
+        btnText.textContent = "LAUNCH";
+      } else {
+        statusEl.textContent = "🔒 Locked";
+        btn.disabled = true;
+        btnText.textContent = `LOCKED (CLEAR ${lvl - 1})`;
+      }
+      bestEl.textContent = String(save.bestScores[lvl] || 0);
+    }
+
+    const soundTxt = `SOUND: ${save.soundEnabled ? "ON" : "OFF"}`;
+    this.btnSoundLabel.textContent = `SOUND SETTINGS (${save.soundEnabled ? "ON" : "OFF"})`;
+    this.btnPauseSoundLabel.textContent = soundTxt;
+    this.hudSoundBtn.textContent = save.soundEnabled ? "🔊" : "🔇";
+
+    this.settingMasterLabel.textContent = save.soundEnabled ? "ON" : "OFF";
+    this.settingAmbientLabel.textContent = save.ambientEnabled ? "ON" : "OFF";
+    const pct = Math.round(save.volume * 100);
+    this.settingVolumeSlider.value = String(pct);
+    this.settingVolumeVal.textContent = `${pct}%`;
+  }
+
+  setRhythmFeedback(text, ratingClass = "") {
+    this.rhythmFeedback.textContent = text;
+    this.rhythmFeedback.className = `rhythm-feedback ${ratingClass}`.trim();
+    this.feedbackTimer = 1.1;
+  }
+
+  updateHUD(game, dt) {
+    if (this.feedbackTimer > 0) {
+      this.feedbackTimer -= dt;
+      if (this.feedbackTimer <= 0) {
+        this.rhythmFeedback.textContent = "";
+        this.rhythmFeedback.className = "rhythm-feedback";
+      }
+    }
+
+    const lvl = game.levelData;
+    if (!lvl) return;
+
+    this.hudLevelBadge.textContent = `LEVEL ${lvl.levelNum}`;
+    this.hudLevelName.textContent = lvl.title;
+
+    const hp = Math.round(game.player.health);
+    this.hudHealthFill.style.width = `${hp}%`;
+    this.hudHealthFill.classList.toggle("low", hp <= 30);
+    this.hudHealthText.textContent = String(hp);
+
+    const energy = Math.round(game.energyManager.energy);
+    this.hudEnergyFill.style.width = `${energy}%`;
+    this.hudEnergyText.textContent = `${energy}%`;
+
+    this.hudScore.textContent = String(game.score);
+    this.hudTimer.textContent = formatTime(game.elapsedTime);
+
+    // Bridge activation progress
+    const totalBridges = lvl.bridges.length;
+    const bridgeSum = lvl.bridges.reduce((acc, b) => acc + (b.active ? b.progress : 0), 0);
+    const bridgePct = totalBridges > 0 ? Math.round((bridgeSum / totalBridges) * 100) : 0;
+    this.hudBridgeFill.style.width = `${bridgePct}%`;
+    this.hudBridgeText.textContent = `${bridgePct}%`;
+
+    // Selected block HUD readout
+    if (game.selectedBlock) {
+      const b = game.selectedBlock;
+      const isPos = b.polarity === "+";
+      this.hudSelectedChip.className = `selected-chip ${isPos ? "pos" : "neg"}`;
+      this.hudSelectedId.textContent = b.id;
+      this.hudSelectedPolarity.textContent = `${isPos ? "+ POSITIVE" : "− NEGATIVE"}${b.polarityLocked ? " 🔒" : ""}`;
+    }
+
+    // Active Solenoid for Pulse Pips & Rhythm Bar
+    const activeSolenoid =
+      lvl.solenoids.find((s) => s.charging) ||
+      lvl.solenoids.find((s) => !s.locked) ||
+      lvl.solenoids[lvl.solenoids.length - 1];
+
+    if (activeSolenoid) {
+      if (activeSolenoid.stages) {
+        this.hudPulseLabel.textContent = `STAGE ${activeSolenoid.currentStage + 1}/${activeSolenoid.stages.length}`;
+      } else {
+        this.hudPulseLabel.textContent = "PULSE LOCK";
+      }
+
+      if (this.hudPulsePips.children.length !== activeSolenoid.requiredPulses) {
+        this.hudPulsePips.innerHTML = "";
+        for (let i = 0; i < activeSolenoid.requiredPulses; i++) {
+          const span = document.createElement("span");
+          span.className = "pip";
+          this.hudPulsePips.appendChild(span);
+        }
+      }
+      Array.from(this.hudPulsePips.children).forEach((pip, idx) => {
+        pip.classList.toggle("filled", idx < activeSolenoid.pulsesCompleted);
+      });
+
+      const showRhythm = activeSolenoid.charging && !activeSolenoid.locked;
+      this.rhythmWrap.classList.toggle("hidden", !showRhythm);
+      if (showRhythm) {
+        this.rhythmLabel.textContent = activeSolenoid.stages
+          ? `CORE STAGE ${activeSolenoid.currentStage + 1}/${activeSolenoid.stages.length}`
+          : "SOLENOID PULSE TIMING";
+        const goodW = activeSolenoid.goodWidth * 100;
+        const perfW = activeSolenoid.perfectWidth * 100;
+        this.rhythmGood.style.left = `${50 - goodW / 2}%`;
+        this.rhythmGood.style.width = `${goodW}%`;
+        this.rhythmPerfect.style.left = `${50 - perfW / 2}%`;
+        this.rhythmPerfect.style.width = `${perfW}%`;
+        this.rhythmCursor.style.left = `${activeSolenoid.cursor * 100}%`;
+      }
+    }
+
+    const { objective, banner } = game.computeContextualGuidance();
+    this.hudObjective.textContent = objective;
+    if (banner) {
+      this.contextBanner.classList.remove("hidden");
+      this.contextText.textContent = banner;
+    } else {
+      this.contextBanner.classList.add("hidden");
+    }
+  }
+
+  static computeRank(score, perfectPulses, totalPulses, mistakes, health) {
+    const perfectRatio = totalPulses > 0 ? perfectPulses / totalPulses : 0;
+    if (mistakes === 0 && health >= 75 && perfectRatio >= 0.45 && score >= 600) {
+      return { rank: "S", cls: "rank-s", desc: "Excellent performance" };
+    }
+    if (mistakes <= 2 && health >= 50 && score >= 450) {
+      return { rank: "A", cls: "rank-a", desc: "Great performance" };
+    }
+    if (mistakes <= 5 && score >= 250) {
+      return { rank: "B", cls: "rank-b", desc: "Successful completion" };
+    }
+    return { rank: "C", cls: "rank-c", desc: "Completed with mistakes" };
+  }
+
+  showLevelComplete(game) {
+    this.victoryLevelName.textContent = `Level ${game.currentLevelNum} – ${game.levelData.title}`;
+    this.resTime.textContent = formatTime(game.elapsedTime);
+    this.resScore.textContent = String(game.score);
+    this.resPulses.textContent = `${game.perfectPulses} / ${game.successfulPulses}`;
+    this.resMistakes.textContent = String(game.mistakes);
+
+    const rating = HUDManager.computeRank(
+      game.score,
+      game.perfectPulses,
+      game.successfulPulses,
+      game.mistakes,
+      game.player.health
+    );
+    this.resRankBadge.textContent = `${rating.rank} RANK`;
+    this.resRankBadge.className = `rank-badge ${rating.cls}`;
+    this.resRankLabel.textContent = rating.desc;
+
+    this.btnNextLevel.classList.toggle("hidden", game.currentLevelNum >= 5);
+    this.showScreen(GAME_STATES.LEVEL_COMPLETE);
+  }
+
+  showFinalVictory(game) {
+    const totalScore = Object.values(game.save.bestScores).reduce((a, b) => a + b, 0);
+    const totalTime = Object.values(game.save.bestTimes).reduce((a, b) => a + b, 0);
+    this.finalTotalScore.textContent = String(totalScore);
+    this.finalTotalTime.textContent = formatTime(totalTime || game.elapsedTime);
+    this.finalPerfectPulses.textContent = String(game.perfectPulses);
+    this.finalLocks.textContent = String(game.successfulLocks);
+
+    const rating = HUDManager.computeRank(
+      game.score,
+      game.perfectPulses,
+      game.successfulPulses,
+      game.mistakes,
+      game.player.health
+    );
+    this.finalRankBadge.textContent = `${rating.rank} RANK`;
+    this.finalRankBadge.className = `rank-badge ${rating.cls}`;
+    this.finalRankLabel.textContent = rating.desc;
+
+    this.showScreen(GAME_STATES.FINAL_VICTORY);
+  }
+
+  showGameOver(reason) {
+    this.gameoverReason.textContent = reason;
+    this.showScreen(GAME_STATES.GAME_OVER);
+  }
+}
+
