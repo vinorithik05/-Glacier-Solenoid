@@ -3518,4 +3518,586 @@ class Game {
       if (activeSolenoid.blockFree && !activeSolenoid.isPowered(this.levelData.solenoids)) {
         return { objective, banner: "Activate Towers 1 & 2 first to energize the Central Core!" };
       }
+      if (activeSolenoid.isPlayerInRange(this.player)) {
+        if (activeSolenoid.requiredLeftPolarity) {
+          return {
+            objective,
+            banner: `Reposition (${activeSolenoid.requiredLeftPolarity}) Left and (${activeSolenoid.requiredRightPolarity}) Right into slots!`,
+          };
+        }
+        return { objective, banner: "Align one (+) and one (−) block in the Solenoid slots!" };
+      }
+    } else {
+      return { objective, banner: "All bridges stabilized! Enter the glowing Exit Gate!" };
+    }
+
+    return { objective, banner: "" };
+  }
+
+  updateMagneticFieldInteractions(dt) {
+    const blocks = this.levelData.blocks;
+    for (let i = 0; i < blocks.length; i++) {
+      for (let j = i + 1; j < blocks.length; j++) {
+        const a = blocks[i];
+        const b = blocks[j];
+        if (a.lockedInSolenoid || b.lockedInSolenoid) continue;
+        if (Math.abs(a.y - b.y) > 26) continue;
+
+        const acx = a.x + a.w / 2;
+        const bcx = b.x + b.w / 2;
+        const dist = Math.abs(acx - bcx);
+
+        if (dist > 44 && dist < 125) {
+          const dir = acx < bcx ? 1 : -1;
+          if (a.polarity === b.polarity) {
+            if (dist < 82) {
+              const force = 55 * dt;
+              a.vx -= dir * force;
+              b.vx += dir * force;
+            }
+          } else {
+            const force = 32 * dt;
+            a.vx += dir * force;
+            b.vx -= dir * force;
+          }
+        }
+      }
+    }
+  }
+
+  updateUnstablePlatforms(dt) {
+    for (const p of this.levelData.solids) {
+      if (!p.unstable) continue;
+      if (p.state === "cracking") {
+        p.crackTimer -= dt;
+        if (Math.random() < 0.35) {
+          this.particles.emitBurst(p.x + Math.random() * p.w, p.y + p.h, {
+            count: 1,
+            color: "#bae6fd",
+            speedMin: 15,
+            speedMax: 45,
+            sizeMin: 1.5,
+            sizeMax: 3,
+            lifeMin: 0.25,
+            lifeMax: 0.45,
+          });
+        }
+        if (p.crackTimer <= 0) {
+          p.state = "collapsed";
+          p.respawnTimer = p.respawnDuration;
+          this.audio.playIceCrack();
+          this.particles.emitBurst(p.x + p.w / 2, p.y + p.h / 2, {
+            count: 16,
+            color: "#7dd3fc",
+            speedMin: 40,
+            speedMax: 150,
+          });
+        }
+      } else if (p.state === "collapsed") {
+        p.respawnTimer -= dt;
+        if (p.respawnTimer <= 0) {
+          p.state = "intact";
+          p.crackTimer = p.crackDuration;
+        }
+      }
+    }
+  }
+
+  updateGameplay(dt) {
+    this.elapsedTime += dt;
+    if (this.transientTimer > 0) this.transientTimer -= dt;
+
+    this.updateUnstablePlatforms(dt);
+
+    const solids = this.levelData.solids.filter((s) => !s.unstable || s.state !== "collapsed");
+    for (const br of this.levelData.bridges) {
+      br.update(dt, this.particles);
+      if (br.isSolid()) {
+        solids.push(br.getSolidRect());
+      }
+    }
+
+    this.updateMagneticFieldInteractions(dt);
+    for (const block of this.levelData.blocks) {
+      block.update(dt, solids, this.levelData.blocks, this.particles);
+    }
+
+    this.player.update(dt, this.input, solids, this.levelData.blocks, this.audio, this.particles);
+    this.input.jumpPressed = false;
+
+    this.energyManager.update(dt, this.player, this.audio, this.particles, this);
+
+    for (const sol of this.levelData.solenoids) {
+      sol.update(dt, this.player, this.levelData.blocks, this.particles, this, this.levelData.solenoids);
+    }
+
+    for (const cornice of this.levelData.cornices) {
+      cornice.update(dt, this.particles, this.audio);
+      if (CollisionManager.aabb(this.player, cornice)) {
+        const knockDir = this.player.x + this.player.w / 2 < cornice.x + cornice.w / 2 ? -1 : 1;
+        if (this.player.takeDamage(25, knockDir, this.audio, this.particles)) {
+          this.addScore(-30);
+          this.mistakes += 1;
+          this.showTransient("Hit by Snow Cornice! -25 HP / -30 pts", 1.8);
+          if (this.player.health <= 0) {
+            this.triggerGameOver("Overwhelmed by moving snow cornices.");
+            return;
+          }
+        }
+      }
+    }
+
+    for (const ice of this.levelData.fallingIce) {
+      ice.update(dt, this.player, solids, this.particles, this.audio);
+      if (ice.canHurtPlayer() && CollisionManager.aabb(this.player, ice)) {
+        const knockDir = this.player.x + this.player.w / 2 < ice.x + ice.w / 2 ? -1 : 1;
+        if (this.player.takeDamage(25, knockDir, this.audio, this.particles)) {
+          this.addScore(-30);
+          this.mistakes += 1;
+          this.showTransient("Struck by Falling Ice! -25 HP / -30 pts", 1.8);
+          if (this.player.health <= 0) {
+            this.triggerGameOver("Crushed by falling glacier ice.");
+            return;
+          }
+        }
+      }
+    }
+
+    if (this.player.y > CANVAS_H - 12) {
+      this.triggerGameOver("Fell into a deep glacial crevasse.");
+      return;
+    }
+
+    const allLocked = this.levelData.solenoids.every((s) => s.locked);
+    if (allLocked && CollisionManager.aabb(this.player, this.levelData.exitGate)) {
+      this.triggerVictory();
+      return;
+    }
+
+    this.ui.updateHUD(this, dt);
+  }
+
+  triggerVictory() {
+    this.addScore(300);
+    this.audio.playVictory();
+    this.particles.emitBurst(this.levelData.exitGate.x + 27, this.levelData.exitGate.y + 35, {
+      count: 48,
+      color: "#67e8f9",
+      speedMin: 60,
+      speedMax: 290,
+      lifeMin: 0.7,
+      lifeMax: 1.4,
+    });
+
+    if (!this.save.completedLevels.includes(this.currentLevelNum)) {
+      this.save.completedLevels.push(this.currentLevelNum);
+    }
+    const prevBest = this.save.bestScores[this.currentLevelNum] || 0;
+    if (this.score > prevBest) {
+      this.save.bestScores[this.currentLevelNum] = this.score;
+    }
+    const prevTime = this.save.bestTimes[this.currentLevelNum] || 0;
+    if (prevTime === 0 || this.elapsedTime < prevTime) {
+      this.save.bestTimes[this.currentLevelNum] = Math.round(this.elapsedTime);
+    }
+    this.save.totalScore = Object.values(this.save.bestScores).reduce((a, b) => a + b, 0);
+
+    if (this.currentLevelNum < 5 && this.save.unlockedLevel < this.currentLevelNum + 1) {
+      this.save.unlockedLevel = this.currentLevelNum + 1;
+    }
+    if (this.currentLevelNum < 5) {
+      this.save.currentLevel = this.currentLevelNum + 1;
+    }
+
+    this.ui.saveData(this.save);
+    this.ui.updateSaveUI(this.save);
+
+    if (this.currentLevelNum === 5) {
+      this.setState(GAME_STATES.FINAL_VICTORY);
+      this.ui.showFinalVictory(this);
+    } else {
+      this.setState(GAME_STATES.LEVEL_COMPLETE);
+      this.ui.showLevelComplete(this);
+    }
+  }
+
+  triggerGameOver(reason) {
+    this.audio.playGameOver();
+    this.setState(GAME_STATES.GAME_OVER);
+    this.ui.showGameOver(reason);
+  }
+
+  loop(timestamp) {
+    const dt = Math.min(0.04, Math.max(0.001, (timestamp - this.lastTimestamp) / 1000));
+    this.lastTimestamp = timestamp;
+    this.auroraPhase += dt;
+
+    if (this.state !== GAME_STATES.PAUSED) {
+      const windX = this.levelData && this.isPlaying() ? this.levelData.windX : 14;
+      const storm = this.levelData && this.isPlaying() ? this.levelData.stormMode : false;
+      this.particles.update(dt, windX, storm);
+    }
+
+    if (this.isPlaying()) {
+      this.updateGameplay(dt);
+    }
+
+    this.render(timestamp / 1000);
+    requestAnimationFrame((t) => this.loop(t));
+  }
+
+  render(time) {
+    const ctx = this.ctx;
+    ctx.clearRect(0, 0, CANVAS_W, CANVAS_H);
+
+    if (
+      !this.levelData ||
+      this.state === GAME_STATES.MAIN_MENU ||
+      this.state === GAME_STATES.HOW_TO_PLAY ||
+      this.state === GAME_STATES.LEVEL_SELECT ||
+      this.state === GAME_STATES.SOUND_SETTINGS
+    ) {
+      this.renderMenuBackdrop(ctx, time);
+      this.particles.renderSnow(ctx);
+      return;
+    }
+
+    this.renderLevelBackground(ctx, time);
+    this.renderCrevasses(ctx, time);
+    this.renderPlatforms(ctx, time);
+
+    for (const br of this.levelData.bridges) br.render(ctx, time);
+    for (const pl of this.levelData.pinLocks) pl.render(ctx);
+
+    this.renderExitGate(ctx, time);
+
+    for (const sol of this.levelData.solenoids) {
+      sol.render(ctx, time, this.player, this.levelData.solenoids);
+    }
+
+    this.renderMagneticFieldArcs(ctx, time);
+    this.energyManager.render(ctx, time);
+
+    for (const block of this.levelData.blocks) block.render(ctx, time);
+    for (const cornice of this.levelData.cornices) cornice.render(ctx, time);
+    for (const ice of this.levelData.fallingIce) ice.render(ctx, time);
+
+    this.player.render(ctx, time);
+
+    this.particles.renderSnow(ctx);
+    this.particles.renderDynamic(ctx);
+  }
+
+  renderMenuBackdrop(ctx, time) {
+    const sky = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
+    sky.addColorStop(0, "#020b1a");
+    sky.addColorStop(0.55, "#08203e");
+    sky.addColorStop(1, "#0d3258");
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    this.renderAurora(ctx, time, 0.34);
+
+    drawMountainLayer(ctx, CANVAS_H - 210, 120, "#0b2747", 0.9, [0, 170, 340, 560, 760, 960, 1140, 1280]);
+    drawMountainLayer(ctx, CANVAS_H - 120, 95, "#10355c", 1, [0, 140, 290, 480, 680, 880, 1070, 1280]);
+
+    ctx.fillStyle = "#081c34";
+    ctx.fillRect(0, CANVAS_H - 70, CANVAS_W, 70);
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(0, CANVAS_H - 70, CANVAS_W, 3);
+  }
+
+  renderLevelBackground(ctx, time) {
+    const theme = this.levelData.theme;
+    const sky = ctx.createLinearGradient(0, 0, 0, CANVAS_H);
+
+    if (theme === "lab") {
+      sky.addColorStop(0, "#04162d");
+      sky.addColorStop(0.55, "#0b3259");
+      sky.addColorStop(1, "#134575");
+    } else if (theme === "glacier") {
+      sky.addColorStop(0, "#031024");
+      sky.addColorStop(0.55, "#09274a");
+      sky.addColorStop(1, "#103b66");
+    } else if (theme === "shearing") {
+      sky.addColorStop(0, "#040819");
+      sky.addColorStop(0.5, "#0d1a3d");
+      sky.addColorStop(1, "#122952");
+    } else if (theme === "cave") {
+      sky.addColorStop(0, "#020512");
+      sky.addColorStop(0.5, "#08112e");
+      sky.addColorStop(1, "#0d1d42");
+    } else {
+      // core (Level 5)
+      sky.addColorStop(0, "#050418");
+      sky.addColorStop(0.45, "#14103a");
+      sky.addColorStop(1, "#0b2144");
+    }
+
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, CANVAS_W, CANVAS_H);
+
+    this.renderAurora(ctx, time, theme === "core" ? 0.45 : theme === "shearing" ? 0.34 : 0.24);
+
+    if (theme === "lab") {
+      ctx.fillStyle = "rgba(14, 46, 82, 0.58)";
+      for (let x = 90; x < CANVAS_W; x += 260) {
+        ctx.fillRect(x, 60, 44, CANVAS_H - 60);
+        ctx.strokeStyle = "rgba(103, 232, 249, 0.22)";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(x, 60, 44, CANVAS_H - 60);
+      }
+      drawMountainLayer(ctx, 480, 100, "#0d2e52", 0.85, [0, 180, 370, 590, 820, 1040, 1280]);
+    } else if (theme === "glacier") {
+      drawMountainLayer(ctx, 450, 155, "#0b294d", 0.9, [0, 140, 310, 490, 680, 880, 1080, 1280]);
+      drawMountainLayer(ctx, 505, 105, "#123861", 1, [0, 200, 420, 640, 860, 1090, 1280]);
+      // Atmospheric drifting fog band
+      const fogShift = Math.sin(time * 0.45) * 40;
+      const fog = ctx.createLinearGradient(0, 440, 0, 550);
+      fog.addColorStop(0, "rgba(186, 230, 253, 0)");
+      fog.addColorStop(0.5, "rgba(186, 230, 253, 0.09)");
+      fog.addColorStop(1, "rgba(186, 230, 253, 0)");
+      ctx.fillStyle = fog;
+      ctx.fillRect(fogShift - 40, 440, CANVAS_W + 80, 110);
+    } else if (theme === "shearing") {
+      drawMountainLayer(ctx, 430, 175, "#0a1633", 0.94, [0, 130, 290, 470, 660, 850, 1050, 1280]);
+      drawMountainLayer(ctx, 490, 120, "#102347", 1, [0, 210, 410, 610, 810, 1030, 1280]);
+    } else if (theme === "cave") {
+      // Dark navy ice cavern roof & stalactites
+      ctx.fillStyle = "#040b1d";
+      ctx.fillRect(0, 0, CANVAS_W, 38);
+      for (let sx = 40; sx < CANVAS_W; sx += 95) {
+        ctx.beginPath();
+        ctx.moveTo(sx, 38);
+        ctx.lineTo(sx + 16, 78 + (sx % 30));
+        ctx.lineTo(sx + 32, 38);
+        ctx.closePath();
+        ctx.fill();
+      }
+      // Electrical cave conduits
+      ctx.strokeStyle = "rgba(168, 85, 247, 0.25)";
+      ctx.lineWidth = 2;
+      for (let y = 130; y < 380; y += 110) {
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(CANVAS_W, y + Math.sin(time + y) * 6);
+        ctx.stroke();
+      }
+    } else {
+      // Level 5 mountain core
+      ctx.fillStyle = "#07091e";
+      ctx.fillRect(0, 0, CANVAS_W, 38);
+      drawMountainLayer(ctx, 440, 195, "#0e1336", 0.92, [0, 140, 320, 520, 720, 940, 1120, 1280]);
+      // Giant glowing background solenoid spire silhouettes
+      for (const tx of [185, 655, 845]) {
+        ctx.fillStyle = "rgba(30, 41, 82, 0.5)";
+        ctx.fillRect(tx - 24, 100, 48, 450);
+        ctx.strokeStyle = "rgba(192, 132, 252, 0.26)";
+        ctx.lineWidth = 2;
+        ctx.strokeRect(tx - 24, 100, 48, 450);
+      }
+    }
+
+    const crystalSpots =
+      theme === "lab"
+        ? [140, 320, 580, 1080]
+        : theme === "glacier"
+        ? [55, 240, 460, 780, 1130]
+        : theme === "shearing"
+        ? [65, 290, 740, 910, 1210]
+        : [75, 295, 620, 880, 1200];
+
+    const crystalColor = theme === "cave" || theme === "core" ? "#a855f7" : "#38bdf8";
+    const baseGround = theme === "lab" ? 520 : theme === "core" ? 550 : 540;
+    for (const cx of crystalSpots) {
+      drawIceCrystalCluster(ctx, cx, baseGround, crystalColor);
+    }
+  }
+
+  renderAurora(ctx, time, intensity) {
+    ctx.save();
+    for (let layer = 0; layer < 2; layer++) {
+      const grad = ctx.createLinearGradient(0, 40, CANVAS_W, 240);
+      grad.addColorStop(0, "rgba(56, 189, 248, 0)");
+      grad.addColorStop(0.35, `rgba(56, 189, 248, ${intensity})`);
+      grad.addColorStop(0.65, `rgba(168, 85, 247, ${intensity * 0.9})`);
+      grad.addColorStop(1, "rgba(56, 189, 248, 0)");
+      ctx.fillStyle = grad;
+
+      ctx.beginPath();
+      ctx.moveTo(0, 190 + layer * 30);
+      for (let x = 0; x <= CANVAS_W; x += 80) {
+        const y = 110 + layer * 35 + Math.sin(x * 0.005 + time * (0.6 + layer * 0.2)) * 28;
+        ctx.lineTo(x, y);
+      }
+      ctx.lineTo(CANVAS_W, 250);
+      ctx.lineTo(0, 250);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  renderCrevasses(ctx, time) {
+    for (const c of this.levelData.crevasses) {
+      const abyssGrad = ctx.createLinearGradient(c.x, c.y, c.x, CANVAS_H);
+      abyssGrad.addColorStop(0, "#041328");
+      abyssGrad.addColorStop(0.6, "#020814");
+      abyssGrad.addColorStop(1, "#00040a");
+      ctx.fillStyle = abyssGrad;
+      ctx.fillRect(c.x, c.y, c.w, c.h);
+
+      ctx.fillStyle = "#0b2a4a";
+      ctx.beginPath();
+      ctx.moveTo(c.x, c.y);
+      ctx.lineTo(c.x + 16, c.y + 55);
+      ctx.lineTo(c.x + 7, c.y + 120);
+      ctx.lineTo(c.x + 20, CANVAS_H);
+      ctx.lineTo(c.x, CANVAS_H);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.moveTo(c.x + c.w, c.y);
+      ctx.lineTo(c.x + c.w - 16, c.y + 60);
+      ctx.lineTo(c.x + c.w - 6, c.y + 130);
+      ctx.lineTo(c.x + c.w - 18, CANVAS_H);
+      ctx.lineTo(c.x + c.w, CANVAS_H);
+      ctx.closePath();
+      ctx.fill();
+
+      const mistAlpha = 0.14 + 0.06 * Math.sin(time * 2);
+      const mist = ctx.createLinearGradient(c.x, CANVAS_H - 70, c.x, CANVAS_H);
+      mist.addColorStop(0, "rgba(56, 189, 248, 0)");
+      mist.addColorStop(1, `rgba(56, 189, 248, ${mistAlpha})`);
+      ctx.fillStyle = mist;
+      ctx.fillRect(c.x, CANVAS_H - 70, c.w, 70);
+    }
+  }
+
+  renderPlatforms(ctx, time) {
+    for (const p of this.levelData.solids) {
+      if (p.unstable && p.state === "collapsed") {
+        ctx.save();
+        ctx.strokeStyle = "rgba(103, 232, 249, 0.25)";
+        ctx.setLineDash([4, 4]);
+        ctx.strokeRect(p.x, p.y, p.w, p.h);
+        ctx.restore();
+        continue;
+      }
+
+      const shakeX = p.unstable && p.state === "cracking" ? Math.sin(time * 48) * 2.5 : 0;
+      const px = p.x + shakeX;
+
+      const rockGrad = ctx.createLinearGradient(px, p.y, px, p.y + p.h);
+      if (p.style === "lab") {
+        rockGrad.addColorStop(0, "#13355c");
+        rockGrad.addColorStop(1, "#07182e");
+      } else if (p.style === "ice" || p.style === "unstable") {
+        rockGrad.addColorStop(0, "#1d4f7a");
+        rockGrad.addColorStop(1, "#0c2b4a");
+      } else if (p.style === "cave" || p.style === "core") {
+        rockGrad.addColorStop(0, "#172554");
+        rockGrad.addColorStop(1, "#050b1f");
+      } else {
+        rockGrad.addColorStop(0, "#142f57");
+        rockGrad.addColorStop(1, "#061124");
+      }
+
+      ctx.fillStyle = rockGrad;
+      ctx.fillRect(px, p.y, p.w, p.h);
+
+      ctx.fillStyle = p.unstable ? "#bae6fd" : "#e0f2fe";
+      ctx.fillRect(px, p.y, p.w, 6);
+      ctx.fillStyle = p.unstable && p.state === "cracking" ? "#facc15" : "#7dd3fc";
+      ctx.fillRect(px, p.y + 6, p.w, 3);
+
+      // Draw cracks on unstable platforms
+      if (p.unstable) {
+        ctx.strokeStyle = p.state === "cracking" ? "#fde047" : "rgba(186, 230, 253, 0.65)";
+        ctx.lineWidth = p.state === "cracking" ? 2 : 1.3;
+        ctx.beginPath();
+        ctx.moveTo(px + p.w * 0.25, p.y + 2);
+        ctx.lineTo(px + p.w * 0.32, p.y + p.h * 0.6);
+        ctx.lineTo(px + p.w * 0.28, p.y + p.h);
+        ctx.moveTo(px + p.w * 0.68, p.y + 2);
+        ctx.lineTo(px + p.w * 0.6, p.y + p.h * 0.7);
+        ctx.lineTo(px + p.w * 0.66, p.y + p.h);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = p.unstable ? "rgba(250, 204, 21, 0.45)" : "rgba(103, 232, 249, 0.35)";
+      ctx.lineWidth = 1.5;
+      ctx.strokeRect(px, p.y, p.w, p.h);
+    }
+  }
+
+  renderMagneticFieldArcs(ctx, time) {
+    const blocks = this.levelData.blocks;
+    ctx.save();
+    for (let i = 0; i < blocks.length; i++) {
+      for (let j = i + 1; j < blocks.length; j++) {
+        const a = blocks[i];
+        const b = blocks[j];
+        if (Math.abs(a.y - b.y) > 28) continue;
+
+        const ax = a.x + a.w / 2;
+        const ay = a.y + a.h / 2;
+        const bx = b.x + b.w / 2;
+        const by = b.y + b.h / 2;
+        const dist = Math.hypot(bx - ax, by - ay);
+        if (dist > 145) continue;
+
+        const opposite = a.polarity !== b.polarity;
+        ctx.strokeStyle = opposite ? "rgba(168, 85, 247, 0.78)" : "rgba(244, 63, 94, 0.78)";
+        ctx.lineWidth = 2;
+        const midX = (ax + bx) / 2;
+        const midY = (ay + by) / 2 + Math.sin(time * 20 + i) * (opposite ? 7 : -11);
+
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.quadraticCurveTo(midX, midY, bx, by);
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
+  renderExitGate(ctx, time) {
+    const gate = this.levelData.exitGate;
+    const allLocked = this.levelData.solenoids.every((s) => s.locked);
+
+    ctx.save();
+    const cx = gate.x + gate.w / 2;
+    const cy = gate.y + gate.h / 2;
+
+    ctx.fillStyle = "#0f172a";
+    ctx.strokeStyle = allLocked ? "#34d399" : "#475569";
+    ctx.lineWidth = 3;
+    roundRectPath(ctx, gate.x, gate.y, gate.w, gate.h, 14);
+    ctx.fill();
+    ctx.stroke();
+
+    const pulse = 0.65 + 0.25 * Math.sin(time * 4);
+    const portalGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 34);
+    if (allLocked) {
+      portalGrad.addColorStop(0, `rgba(209, 250, 229, ${pulse})`);
+      portalGrad.addColorStop(0.55, "rgba(52, 211, 153, 0.7)");
+      portalGrad.addColorStop(1, "rgba(56, 189, 248, 0.12)");
+    } else {
+      portalGrad.addColorStop(0, "rgba(100, 116, 139, 0.35)");
+      portalGrad.addColorStop(1, "rgba(15, 23, 42, 0.1)");
+    }
+
+    ctx.fillStyle = portalGrad;
+    roundRectPath(ctx, gate.x + 8, gate.y + 10, gate.w - 16, gate.h - 14, 10);
+    ctx.fill();
+
+    ctx.font = "800 10px Consolas, monospace";
+    ctx.textAlign = "center";
+    ctx.fillStyle = allLocked ? "#6ee7b7" : "#94a3b8";
+    ctx.fillText(allLocked ? "EXIT OPEN" : "LOCKED", cx, gate.y - 8);
+    ctx.restore();
+  }
 }
+
