@@ -565,3 +565,306 @@ class MagneticEnergyManager {
   }
 }
 
+/* ============================================================================
+ * 5. PLAYER CHARACTER
+ * ============================================================================ */
+class Player {
+  constructor(x, y) {
+    this.spawnX = x;
+    this.spawnY = y;
+    this.x = x;
+    this.y = y;
+    this.w = 30;
+    this.h = 48;
+    this.vx = 0;
+    this.vy = 0;
+    this.facing = 1;
+    this.onGround = false;
+    this.coyoteTimer = 0;
+    this.walkCycle = 0;
+    this.pushing = false;
+    this.health = 100;
+    this.maxHealth = 100;
+    this.invulnTimer = 0;
+  }
+
+  update(dt, input, solids, blocks, audio, particles) {
+    const moveSpeed = 242;
+    const gravity = 1220;
+    const jumpSpeed = -508;
+
+    let moveDir = 0;
+    if (input.left) moveDir -= 1;
+    if (input.right) moveDir += 1;
+
+    if (moveDir !== 0) {
+      this.facing = moveDir;
+      this.vx = moveDir * moveSpeed;
+    } else {
+      this.vx *= Math.pow(0.001, dt);
+      if (Math.abs(this.vx) < 8) this.vx = 0;
+    }
+
+    if (this.onGround) {
+      this.coyoteTimer = 0.09;
+    } else {
+      this.coyoteTimer = Math.max(0, this.coyoteTimer - dt);
+    }
+
+    if (input.jumpPressed && this.coyoteTimer > 0) {
+      this.vy = jumpSpeed;
+      this.onGround = false;
+      this.coyoteTimer = 0;
+      audio.playJump();
+      particles.emitBurst(this.x + this.w / 2, this.y + this.h, {
+        count: 8,
+        color: "#bae6fd",
+        speedMin: 25,
+        speedMax: 90,
+        lifeMin: 0.2,
+        lifeMax: 0.45,
+        angleMin: Math.PI * 1.1,
+        angleMax: Math.PI * 1.9,
+      });
+    }
+
+    this.vy = Math.min(820, this.vy + gravity * dt);
+
+    // Move horizontally & push magnetic blocks
+    this.pushing = false;
+    const prevX = this.x;
+    this.x += this.vx * dt;
+
+    if (this.x < 0) {
+      this.x = 0;
+      this.vx = 0;
+    }
+    if (this.x + this.w > CANVAS_W) {
+      this.x = CANVAS_W - this.w;
+      this.vx = 0;
+    }
+
+    for (const s of solids) {
+      if (CollisionManager.aabb(this, s)) {
+        if (this.vx > 0) this.x = s.x - this.w;
+        else if (this.vx < 0) this.x = s.x + s.w;
+        this.vx = 0;
+      }
+    }
+
+    for (const b of blocks) {
+      if (b.lockedInSolenoid) continue;
+      if (CollisionManager.aabb(this, b)) {
+        const verticalOverlap = Math.min(this.y + this.h, b.y + b.h) - Math.max(this.y, b.y);
+        if (verticalOverlap > 10) {
+          const pushDir = this.x + this.w / 2 < b.x + b.w / 2 ? 1 : -1;
+          if ((pushDir > 0 && this.x > prevX) || (pushDir < 0 && this.x < prevX)) {
+            const pushAmount = pushDir * 165 * dt;
+            b.beingPushed = true;
+            const pushed = b.tryPush(pushAmount, solids, blocks);
+            this.pushing = true;
+            if (pushed) {
+              audio.playBlockSlide();
+              if (Math.random() < 0.35) {
+                particles.emitBurst(
+                  pushDir > 0 ? b.x + b.w : b.x,
+                  b.y + b.h - 2,
+                  {
+                    count: 2,
+                    color: "#e0f2fe",
+                    speedMin: 20,
+                    speedMax: 60,
+                    sizeMin: 1.5,
+                    sizeMax: 3,
+                    lifeMin: 0.15,
+                    lifeMax: 0.3,
+                  }
+                );
+              }
+            }
+          }
+          if (this.x + this.w / 2 < b.x + b.w / 2) {
+            this.x = b.x - this.w;
+          } else {
+            this.x = b.x + b.w;
+          }
+        }
+      }
+    }
+
+    // Move vertically
+    this.y += this.vy * dt;
+    this.onGround = false;
+
+    for (const s of solids) {
+      if (CollisionManager.aabb(this, s)) {
+        if (this.vy > 0) {
+          this.y = s.y - this.h;
+          this.vy = 0;
+          this.onGround = true;
+          if (s.unstable && s.state === "intact") {
+            s.state = "cracking";
+            audio.playIceCrack();
+          }
+        } else if (this.vy < 0) {
+          this.y = s.y + s.h;
+          this.vy = 0;
+        }
+      }
+    }
+
+    for (const b of blocks) {
+      if (CollisionManager.aabb(this, b)) {
+        if (this.vy > 0 && this.y + this.h - this.vy * dt <= b.y + 10) {
+          this.y = b.y - this.h;
+          this.vy = 0;
+          this.onGround = true;
+        } else if (this.vy < 0) {
+          this.y = b.y + b.h;
+          this.vy = 0;
+        }
+      }
+    }
+
+    if (this.onGround && Math.abs(this.vx) > 20) {
+      this.walkCycle += dt * 11;
+    } else if (!this.onGround) {
+      this.walkCycle = 0.7;
+    } else {
+      this.walkCycle = 0;
+    }
+
+    if (this.invulnTimer > 0) {
+      this.invulnTimer = Math.max(0, this.invulnTimer - dt);
+    }
+  }
+
+  takeDamage(amount, knockDir, audio, particles) {
+    if (this.invulnTimer > 0) return false;
+    this.health = Math.max(0, this.health - amount);
+    this.invulnTimer = 1.1;
+    this.vy = -255;
+    this.vx = knockDir * 210;
+    audio.playHurt();
+    particles.emitBurst(this.x + this.w / 2, this.y + this.h / 2, {
+      count: 18,
+      color: "#fb7185",
+      speedMin: 60,
+      speedMax: 210,
+    });
+    return true;
+  }
+
+  render(ctx, time) {
+    ctx.save();
+
+    if (this.invulnTimer > 0 && Math.floor(this.invulnTimer * 16) % 2 === 0) {
+      ctx.globalAlpha = 0.42;
+    }
+
+    const cx = this.x + this.w / 2;
+    const headX = cx + this.facing * 9;
+    const headY = this.y + 10;
+    const beamLen = 140;
+    const grad = ctx.createRadialGradient(headX, headY, 2, headX + this.facing * beamLen * 0.65, headY + 8, beamLen);
+    grad.addColorStop(0, "rgba(186, 230, 253, 0.34)");
+    grad.addColorStop(0.5, "rgba(103, 232, 249, 0.11)");
+    grad.addColorStop(1, "rgba(103, 232, 249, 0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.moveTo(headX, headY);
+    ctx.lineTo(headX + this.facing * beamLen, headY - 34);
+    ctx.lineTo(headX + this.facing * beamLen, headY + 52);
+    ctx.closePath();
+    ctx.fill();
+
+    if (this.onGround) {
+      ctx.fillStyle = "rgba(2, 8, 22, 0.45)";
+      ctx.beginPath();
+      ctx.ellipse(cx, this.y + this.h + 1, 14, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.translate(cx, this.y + this.h);
+    ctx.scale(this.facing, 1);
+
+    const legSwing = Math.sin(this.walkCycle) * 6;
+    const bob = this.onGround ? Math.abs(Math.cos(this.walkCycle)) * -1.8 : -2;
+
+    // Backpack
+    ctx.fillStyle = "#1e3a5f";
+    ctx.strokeStyle = "#67e8f9";
+    ctx.lineWidth = 1.4;
+    roundRectPath(ctx, -15, -34 + bob, 9, 20, 3);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(-13, -29 + bob, 4, 9);
+
+    // Snow boots
+    ctx.fillStyle = "#0f172a";
+    roundRectPath(ctx, -8 + legSwing * 0.5, -13, 7, 13, 2);
+    ctx.fill();
+    roundRectPath(ctx, 1 - legSwing * 0.5, -13, 7, 13, 2);
+    ctx.fill();
+    ctx.fillStyle = "#38bdf8";
+    ctx.fillRect(-8 + legSwing * 0.5, -4, 7, 3);
+    ctx.fillRect(1 - legSwing * 0.5, -4, 7, 3);
+
+    // Winter jacket
+    const jacketGrad = ctx.createLinearGradient(0, -35 + bob, 0, -11 + bob);
+    jacketGrad.addColorStop(0, "#2563eb");
+    jacketGrad.addColorStop(1, "#1d4ed8");
+    ctx.fillStyle = jacketGrad;
+    ctx.strokeStyle = "#93c5fd";
+    ctx.lineWidth = 1.4;
+    roundRectPath(ctx, -9, -35 + bob, 18, 23, 5);
+    ctx.fill();
+    ctx.stroke();
+
+    // Fur collar
+    ctx.fillStyle = "#e0f2fe";
+    roundRectPath(ctx, -8, -36 + bob, 16, 5, 2.5);
+    ctx.fill();
+
+    // Arm
+    ctx.strokeStyle = "#3b82f6";
+    ctx.lineWidth = 5;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(2, -29 + bob);
+    if (this.pushing) {
+      ctx.lineTo(15, -24 + bob);
+    } else {
+      ctx.lineTo(7 - legSwing * 0.4, -19 + bob);
+    }
+    ctx.stroke();
+
+    // Protective helmet & visor
+    ctx.fillStyle = "#f1f5f9";
+    ctx.strokeStyle = "#38bdf8";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.arc(0, -41 + bob, 9.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = "#082f49";
+    roundRectPath(ctx, 1, -45 + bob, 8, 7, 3);
+    ctx.fill();
+    ctx.fillStyle = "rgba(103, 232, 249, 0.85)";
+    ctx.fillRect(3, -43.5 + bob, 5, 2.5);
+
+    // Headlamp
+    ctx.fillStyle = "#facc15";
+    ctx.shadowColor = "#67e8f9";
+    ctx.shadowBlur = 8 + Math.sin(time * 4) * 2;
+    ctx.beginPath();
+    ctx.arc(8, -45.5 + bob, 2.8, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.shadowBlur = 0;
+
+    ctx.restore();
+  }
+}
+
