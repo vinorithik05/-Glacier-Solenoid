@@ -275,3 +275,166 @@ class AudioManager {
   }
 }
 
+/* ============================================================================
+ * 2. PARTICLE SYSTEM
+ * ============================================================================ */
+class ParticleSystem {
+  constructor() {
+    this.particles = [];
+    this.waves = [];
+    this.snowflakes = [];
+    this.initSnow(95);
+  }
+
+  initSnow(count) {
+    this.snowflakes = [];
+    for (let i = 0; i < count; i++) {
+      this.snowflakes.push({
+        x: Math.random() * CANVAS_W,
+        y: Math.random() * CANVAS_H,
+        r: 1 + Math.random() * 2.4,
+        vy: 18 + Math.random() * 38,
+        vx: -10 + Math.random() * 20,
+        alpha: 0.25 + Math.random() * 0.55,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+  }
+
+  clearDynamic() {
+    this.particles = [];
+    this.waves = [];
+  }
+
+  emitBurst(x, y, {
+    count = 14,
+    color = "#67e8f9",
+    speedMin = 40,
+    speedMax = 180,
+    sizeMin = 2,
+    sizeMax = 5,
+    lifeMin = 0.35,
+    lifeMax = 0.85,
+    gravity = 220,
+    angleMin = 0,
+    angleMax = Math.PI * 2,
+  } = {}) {
+    for (let i = 0; i < count; i++) {
+      const ang = angleMin + Math.random() * (angleMax - angleMin);
+      const spd = speedMin + Math.random() * (speedMax - speedMin);
+      const life = lifeMin + Math.random() * (lifeMax - lifeMin);
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd,
+        size: sizeMin + Math.random() * (sizeMax - sizeMin),
+        color,
+        life,
+        maxLife: life,
+        gravity,
+      });
+    }
+  }
+
+  emitWave(x, y, color = "#a855f7", maxRadius = 110, duration = 0.55) {
+    this.waves.push({
+      x,
+      y,
+      color,
+      radius: 10,
+      maxRadius,
+      life: duration,
+      maxLife: duration,
+    });
+  }
+
+  update(dt, windX = 0, stormMode = false) {
+    const targetCount = stormMode ? 155 : 90;
+    while (this.snowflakes.length < targetCount) {
+      this.snowflakes.push({
+        x: Math.random() * CANVAS_W,
+        y: -5,
+        r: 1 + Math.random() * 2.5,
+        vy: 25 + Math.random() * 48,
+        vx: -15 + Math.random() * 30,
+        alpha: 0.3 + Math.random() * 0.55,
+        phase: Math.random() * Math.PI * 2,
+      });
+    }
+    if (this.snowflakes.length > targetCount) {
+      this.snowflakes.length = targetCount;
+    }
+
+    for (const s of this.snowflakes) {
+      s.phase += dt * 1.8;
+      const sway = Math.sin(s.phase) * 18;
+      s.x += (s.vx + windX + sway) * dt;
+      s.y += s.vy * (stormMode ? 1.45 : 1) * dt;
+      if (s.y > CANVAS_H + 6) {
+        s.y = -6;
+        s.x = Math.random() * CANVAS_W;
+      }
+      if (s.x < -10) s.x = CANVAS_W + 8;
+      if (s.x > CANVAS_W + 10) s.x = -8;
+    }
+
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life -= dt;
+      if (p.life <= 0) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+      p.vy += p.gravity * dt;
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+    }
+
+    for (let i = this.waves.length - 1; i >= 0; i--) {
+      const w = this.waves[i];
+      w.life -= dt;
+      if (w.life <= 0) {
+        this.waves.splice(i, 1);
+        continue;
+      }
+      const t = 1 - w.life / w.maxLife;
+      w.radius = 12 + (w.maxRadius - 12) * (1 - Math.pow(1 - t, 2));
+    }
+  }
+
+  renderSnow(ctx) {
+    ctx.save();
+    for (const s of this.snowflakes) {
+      ctx.fillStyle = `rgba(226, 244, 255, ${s.alpha})`;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  renderDynamic(ctx) {
+    ctx.save();
+    for (const w of this.waves) {
+      const alpha = Math.max(0, w.life / w.maxLife);
+      ctx.strokeStyle = w.color;
+      ctx.globalAlpha = alpha * 0.85;
+      ctx.lineWidth = 3.5 * alpha + 1;
+      ctx.beginPath();
+      ctx.arc(w.x, w.y, w.radius, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    for (const p of this.particles) {
+      const alpha = Math.max(0, p.life / p.maxLife);
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size * (0.4 + 0.6 * alpha), 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+}
+
