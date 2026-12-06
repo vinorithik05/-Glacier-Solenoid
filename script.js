@@ -2131,3 +2131,173 @@ class FallingIce {
   }
 }
 
+/* ============================================================================
+ * 12. LEVEL MANAGER (5 Distinct Levels)
+ * ============================================================================ */
+class LevelManager {
+  static buildLevel(levelNum) {
+    switch (levelNum) {
+      case 1:
+        return this.buildLevel1();
+      case 2:
+        return this.buildLevel2();
+      case 3:
+        return this.buildLevel3();
+      case 4:
+        return this.buildLevel4();
+      case 5:
+        return this.buildLevel5();
+      default:
+        return this.buildLevel1();
+    }
+  }
+
+  static makePlatform(cfg) {
+    if (!cfg.unstable) return cfg;
+    return {
+      ...cfg,
+      state: "intact", // "intact" | "cracking" | "collapsed"
+      crackTimer: 1.15,
+      respawnTimer: 2.8,
+      crackDuration: 1.15,
+      respawnDuration: 2.8,
+    };
+  }
+
+  static buildLevel1() {
+    const solids = [
+      { x: 0, y: 520, w: 690, h: 200, style: "lab" },
+      { x: 105, y: 450, w: 145, h: 22, style: "ice" },
+      { x: 1010, y: 520, w: 270, h: 200, style: "lab" },
+    ].map((p) => this.makePlatform(p));
+
+    const crevasses = [{ x: 690, y: 520, w: 320, h: 200 }];
+    const bridge1 = new Bridge({ x: 686, y: 520, w: 328, h: 22 });
+    const pinLock1 = new PinLock({ x: 655, y: 520 });
+
+    const solenoid1 = new Solenoid({
+      id: 1,
+      x: 385,
+      y: 520,
+      requiredPulses: 3,
+      pulseSpeed: 0.74,
+      goodWidth: 0.38,
+      perfectWidth: 0.14,
+      slotOffset: 65,
+      snapTolerance: 32,
+      bridge: bridge1,
+      pinLock: pinLock1,
+    });
+
+    const blocks = [
+      new MagneticBlock({ id: "B1", x: 160, y: 408, polarity: "+", homeX: 160, homeY: 408 }),
+      new MagneticBlock({ id: "B2", x: 525, y: 478, polarity: "+", homeX: 525, homeY: 478 }),
+    ];
+
+    const energyManager = new MagneticEnergyManager({
+      initialEnergy: 100,
+      pulseCost: 0,
+      missCost: 6,
+      limited: false,
+      crystals: [{ x: 215, y: 414, value: 25 }],
+    });
+
+    return {
+      levelNum: 1,
+      title: "Frozen Awakening",
+      difficulty: "Easy / Tutorial",
+      theme: "lab",
+      windX: 10,
+      stormMode: false,
+      playerSpawn: { x: 45, y: 470 },
+      solids,
+      crevasses,
+      bridges: [bridge1],
+      pinLocks: [pinLock1],
+      solenoids: [solenoid1],
+      blocks,
+      cornices: [],
+      fallingIce: [],
+      energyManager,
+      exitGate: { x: 1165, y: 430, w: 54, h: 90 },
+    };
+  }
+
+  static buildLevel2() {
+    const solids = [
+      { x: 0, y: 540, w: 520, h: 180, style: "glacier" },
+      { x: 80, y: 460, w: 195, h: 20, style: "ice" },
+      { x: 740, y: 540, w: 110, h: 180, style: "glacier" },
+      { x: 1070, y: 540, w: 210, h: 180, style: "glacier" },
+    ].map((p) => this.makePlatform(p));
+
+    const crevasses = [
+      { x: 520, y: 540, w: 220, h: 180 },
+      { x: 850, y: 540, w: 220, h: 180 },
+    ];
+
+    const bridge1 = new Bridge({ x: 516, y: 540, w: 228, h: 22 });
+    const bridge2 = new Bridge({ x: 846, y: 540, w: 228, h: 22 });
+    const pinLock1 = new PinLock({ x: 492, y: 540, label: "LOCK-1" });
+    const pinLock2 = new PinLock({ x: 824, y: 540, label: "LOCK-2" });
+
+    // Solenoid requires (+) on Left and (-) on Right; 4 pulses with 2-step bridge activation!
+    const solenoid1 = new Solenoid({
+      id: 1,
+      x: 310,
+      y: 540,
+      requiredPulses: 4,
+      pulseSpeed: 1.0,
+      goodWidth: 0.32,
+      perfectWidth: 0.11,
+      slotOffset: 62,
+      snapTolerance: 34,
+      requiredLeftPolarity: "+",
+      requiredRightPolarity: "-",
+      bridge: bridge1,
+      pinLock: pinLock1,
+      secondaryBridge: bridge2,
+      secondaryPinLock: pinLock2,
+      stepPulseThreshold: 2,
+    });
+
+    // 3 magnetic blocks: player must reposition blocks into the (+) Left & (-) Right slots
+    const blocks = [
+      new MagneticBlock({ id: "B1", x: 85, y: 498, polarity: "+", homeX: 85, homeY: 498, polarityLocked: true }),
+      new MagneticBlock({ id: "B2", x: 455, y: 498, polarity: "+", homeX: 455, homeY: 498 }),
+      new MagneticBlock({ id: "B3", x: 135, y: 418, polarity: "-", homeX: 135, homeY: 418, polarityLocked: true }),
+    ];
+
+    const energyManager = new MagneticEnergyManager({
+      initialEnergy: 100,
+      pulseCost: 4,
+      missCost: 12,
+      limited: false,
+      crystals: [
+        { x: 215, y: 422, value: 25 },
+        { x: 785, y: 500, value: 25 },
+      ],
+    });
+
+    return {
+      levelNum: 2,
+      title: "Crevasse Crossing",
+      difficulty: "Easy-Medium",
+      theme: "glacier",
+      windX: -24,
+      stormMode: false,
+      playerSpawn: { x: 28, y: 490 },
+      solids,
+      crevasses,
+      bridges: [bridge1, bridge2],
+      pinLocks: [pinLock1, pinLock2],
+      solenoids: [solenoid1],
+      blocks,
+      cornices: [],
+      fallingIce: [],
+      energyManager,
+      exitGate: { x: 1175, y: 450, w: 54, h: 90 },
+    };
+  }
+
+}
