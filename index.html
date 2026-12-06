@@ -13,6 +13,106 @@
       <!-- Primary Game & Menu Canvas -->
       <canvas id="game-canvas" width="1280" height="720"></canvas>
 
+      <!-- ================= IN-GAME HUD ================= -->
+      <div id="hud" class="hud hidden" aria-hidden="true">
+        <!-- Top Row -->
+        <div class="hud-top">
+          <!-- Top Left: Level, Objective, Health -->
+          <div class="hud-panel hud-top-left">
+            <div class="hud-level-row">
+              <span id="hud-level-badge" class="badge-ice">LEVEL 1</span>
+              <span id="hud-level-name" class="hud-level-title">Frozen Awakening</span>
+            </div>
+            <div id="hud-objective" class="hud-objective">Align opposite magnetic blocks at the solenoid</div>
+            <div class="meter-row">
+              <span class="meter-label">HP</span>
+              <div class="meter-track">
+                <div id="hud-health-fill" class="meter-fill health-fill" style="width: 100%"></div>
+              </div>
+              <span id="hud-health-text" class="meter-value">100</span>
+            </div>
+          </div>
+
+          <!-- Top Center: Magnetic Energy, Pulse Progress, Bridge Progress, Live Rhythm Bar -->
+          <div class="hud-panel hud-top-center">
+            <div class="center-meters">
+              <div class="meter-block">
+                <div class="meter-header">
+                  <span class="meter-label">MAGNETIC ENERGY</span>
+                  <span id="hud-energy-text" class="meter-value">100%</span>
+                </div>
+                <div class="meter-track energy-track">
+                  <div id="hud-energy-fill" class="meter-fill energy-fill" style="width: 100%"></div>
+                </div>
+              </div>
+
+              <div class="pulse-progress-block">
+                <span id="hud-pulse-label" class="meter-label">PULSE LOCK</span>
+                <div id="hud-pulse-pips" class="pulse-pips">
+                  <span class="pip"></span>
+                  <span class="pip"></span>
+                  <span class="pip"></span>
+                </div>
+              </div>
+
+              <div class="bridge-progress-block">
+                <div class="meter-header">
+                  <span class="meter-label">BRIDGE</span>
+                  <span id="hud-bridge-text" class="meter-value">0%</span>
+                </div>
+                <div class="meter-track bridge-track">
+                  <div id="hud-bridge-fill" class="meter-fill bridge-fill" style="width: 0%"></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Live Rhythm Timing Bar (shown when solenoid is charged/active) -->
+            <div id="rhythm-bar-wrap" class="rhythm-bar-wrap hidden">
+              <div class="rhythm-bar-header">
+                <span id="rhythm-label" class="rhythm-label">SOLENOID PULSE TIMING</span>
+                <span id="rhythm-prompt-key" class="rhythm-key">PRESS [X]</span>
+              </div>
+              <div id="rhythm-track" class="rhythm-track">
+                <div id="rhythm-good-zone" class="rhythm-zone good-zone"></div>
+                <div id="rhythm-perfect-zone" class="rhythm-zone perfect-zone"></div>
+                <div id="rhythm-cursor" class="rhythm-cursor"></div>
+              </div>
+              <div id="rhythm-feedback" class="rhythm-feedback"></div>
+            </div>
+          </div>
+
+          <!-- Top Right: Score, Timer, Sound, Pause, Restart -->
+          <div class="hud-panel hud-top-right">
+            <div class="stats-row">
+              <div class="stat-chip">
+                <span class="stat-label">SCORE</span>
+                <span id="hud-score" class="stat-value">0</span>
+              </div>
+              <div class="stat-chip">
+                <span class="stat-label">TIME</span>
+                <span id="hud-timer" class="stat-value">00:00</span>
+              </div>
+            </div>
+            <div class="hud-actions">
+              <button id="hud-sound-btn" class="icon-btn" title="Toggle Sound" aria-label="Toggle Sound">🔊</button>
+              <button id="hud-pause-btn" class="hud-btn" title="Pause (ESC)">PAUSE</button>
+              <button id="hud-restart-btn" class="hud-btn warn" title="Restart Level (R)">RESTART</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Contextual Tutorial / Prompt Banner -->
+        <div id="hud-context-banner" class="hud-context-banner hidden">
+          <span id="hud-context-text"></span>
+        </div>
+
+        <!-- Bottom Bar: Controls, Selected Block & Polarity Legend -->
+        <div class="hud-bottom">
+          <div class="hud-panel hud-controls-bar">
+            <span class="key-hint"><kbd>A</kbd>/<kbd>D</kbd> or <kbd>←</kbd>/<kbd>→</kbd> Move</span>
+            <span class="key-hint"><kbd>SPACE</kbd> Jump</span>
+            <span class="key-hint"><kbd>Q</kbd> Polarity</span>
+      </div>
     </div>
   </div>
 </body>
