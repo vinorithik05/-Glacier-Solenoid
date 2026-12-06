@@ -2511,4 +2511,152 @@ class LevelManager {
     };
   }
 
+  static buildLevel5() {
+    const solids = [
+      { x: 0, y: 550, w: 340, h: 170, style: "core" },
+      { x: 28, y: 468, w: 105, h: 20, style: "ice" },
+      { x: 545, y: 550, w: 380, h: 170, style: "core" },
+      { x: 555, y: 462, w: 92, h: 20, style: "unstable", unstable: true },
+      { x: 818, y: 462, w: 96, h: 20, style: "unstable", unstable: true },
+      { x: 1160, y: 550, w: 120, h: 170, style: "core" },
+    ].map((p) => this.makePlatform(p));
+
+    const crevasses = [
+      { x: 340, y: 550, w: 205, h: 170 },
+      { x: 925, y: 550, w: 235, h: 170 },
+    ];
+
+    const bridge1 = new Bridge({ x: 336, y: 550, w: 213, h: 22 });
+    const pinLock1 = new PinLock({ x: 318, y: 550, label: "TOWER-1" });
+    const solenoid1 = new Solenoid({
+      id: 1,
+      x: 185,
+      y: 550,
+      requiredPulses: 3,
+      pulseSpeed: 1.35,
+      goodWidth: 0.25,
+      perfectWidth: 0.085,
+      slotOffset: 56,
+      snapTolerance: 24,
+      bridge: bridge1,
+      pinLock: pinLock1,
+    });
+
+    const pinLock2 = new PinLock({ x: 755, y: 550, label: "TOWER-2" });
+    const solenoid2 = new Solenoid({
+      id: 2,
+      x: 655,
+      y: 550,
+      requiredPulses: 3,
+      pulseSpeed: 1.48,
+      goodWidth: 0.23,
+      perfectWidth: 0.08,
+      slotOffset: 52,
+      snapTolerance: 23,
+      requiredLeftPolarity: "+",
+      requiredRightPolarity: "-",
+      bridge: null,
+      pinLock: pinLock2,
+    });
+
+    const finalBridge = new Bridge({ x: 921, y: 550, w: 243, h: 26, dramaticWave: true });
+    const finalPinLock = new PinLock({ x: 905, y: 550, label: "CORE-LOCK" });
+    const finalSolenoid = new Solenoid({
+      id: 3,
+      x: 845,
+      y: 550,
+      bridge: finalBridge,
+      pinLock: finalPinLock,
+      requiresSolenoids: [1, 2],
+      stages: [
+        { requiredPulses: 2, pulseSpeed: 1.32, goodWidth: 0.26, perfectWidth: 0.09 },
+        { requiredPulses: 3, pulseSpeed: 1.56, goodWidth: 0.22, perfectWidth: 0.075 },
+        { requiredPulses: 3, pulseSpeed: 1.82, goodWidth: 0.18, perfectWidth: 0.06 },
+      ],
+    });
+
+    const blocks = [
+      new MagneticBlock({ id: "B1", x: 56, y: 426, polarity: "+", homeX: 56, homeY: 426, polarityLocked: true }),
+      new MagneticBlock({ id: "B2", x: 278, y: 508, polarity: "+", homeX: 278, homeY: 508 }),
+      new MagneticBlock({ id: "B3", x: 565, y: 508, polarity: "-", homeX: 565, homeY: 508, polarityLocked: true }),
+      new MagneticBlock({ id: "B4", x: 844, y: 420, polarity: "-", homeX: 844, homeY: 420 }),
+    ];
+
+    const cornices = [
+      new SnowCornice({
+        x: 95,
+        y: 516,
+        w: 52,
+        h: 34,
+        minX: 82,
+        maxX: 325,
+        baseSpeed: 152,
+        pauseDuration: 0.9,
+        pattern: "surge",
+      }),
+      new SnowCornice({
+        x: 375,
+        y: 472,
+        w: 56,
+        h: 32,
+        minX: 355,
+        maxX: 605,
+        baseSpeed: 168,
+        pauseDuration: 0.8,
+        pattern: "oscillate",
+      }),
+      new SnowCornice({
+        x: 600,
+        y: 516,
+        w: 56,
+        h: 34,
+        minX: 558,
+        maxX: 908,
+        baseSpeed: 182,
+        pauseDuration: 0.85,
+        pattern: "patrol",
+      }),
+    ];
+
+    const fallingIce = [
+      new FallingIce({ x: 222, ceilingY: 34, triggerRadius: 85, cooldown: 3.1 }),
+      new FallingIce({ x: 655, ceilingY: 34, triggerRadius: 85, cooldown: 3.2 }),
+      new FallingIce({ x: 1030, ceilingY: 34, triggerRadius: 95, cooldown: 2.9 }),
+    ];
+
+    const energyManager = new MagneticEnergyManager({
+      initialEnergy: 70,
+      pulseCost: 7,
+      missCost: 19,
+      limited: true,
+      crystals: [
+        { x: 92, y: 430, value: 26 },
+        { x: 432, y: 506, value: 26 },
+        { x: 590, y: 424, value: 26 },
+        { x: 856, y: 424, value: 26 },
+        { x: 1035, y: 506, value: 26 },
+      ],
+    });
+
+    return {
+      levelNum: 5,
+      title: "The Final Magnetic Bridge",
+      difficulty: "Very Hard",
+      theme: "core",
+      windX: -72,
+      stormMode: true,
+      playerSpawn: { x: 14, y: 500 },
+      solids,
+      crevasses,
+      bridges: [bridge1, finalBridge],
+      pinLocks: [pinLock1, pinLock2, finalPinLock],
+      solenoids: [solenoid1, solenoid2, finalSolenoid],
+      blocks,
+      cornices,
+      fallingIce,
+      energyManager,
+      exitGate: { x: 1192, y: 460, w: 54, h: 90 },
+    };
+  }
 }
+
