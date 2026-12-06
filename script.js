@@ -42,3 +42,236 @@ const GAME_STATES = Object.freeze({
 
 const STORAGE_KEY = "glacier_solenoid_save_v2";
 
+/* ============================================================================
+ * 1. AUDIO MANAGER (Web Audio API)
+ * ============================================================================ */
+class AudioManager {
+  constructor() {
+    this.ctx = null;
+    this.masterGain = null;
+    this.ambientGain = null;
+    this.ambientStarted = false;
+    this.enabled = true;
+    this.ambientEnabled = true;
+    this.volume = 0.65;
+    this.lastSlideTime = 0;
+    this.lastCorniceTime = 0;
+    this.lastCrackTime = 0;
+  }
+
+  init() {
+    if (this.ctx) {
+      if (this.ctx.state === "suspended") {
+        this.ctx.resume().catch(() => {});
+      }
+      return;
+    }
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+
+    this.ctx = new AudioCtx();
+    this.masterGain = this.ctx.createGain();
+    this.masterGain.gain.value = this.enabled ? this.volume : 0;
+    this.masterGain.connect(this.ctx.destination);
+
+    this.startAmbient();
+  }
+
+  setEnabled(enabled) {
+    this.enabled = Boolean(enabled);
+    if (this.masterGain && this.ctx) {
+      this.masterGain.gain.setTargetAtTime(this.enabled ? this.volume : 0, this.ctx.currentTime, 0.05);
+    }
+  }
+
+  setAmbientEnabled(enabled) {
+    this.ambientEnabled = Boolean(enabled);
+    if (this.ambientGain && this.ctx) {
+      this.ambientGain.gain.setTargetAtTime(this.ambientEnabled ? 0.14 : 0, this.ctx.currentTime, 0.08);
+    }
+  }
+
+  setVolume(val) {
+    this.volume = Math.max(0, Math.min(1, val));
+    if (this.masterGain && this.ctx && this.enabled) {
+      this.masterGain.gain.setTargetAtTime(this.volume, this.ctx.currentTime, 0.04);
+    }
+  }
+
+  startAmbient() {
+    if (!this.ctx || this.ambientStarted) return;
+    this.ambientStarted = true;
+
+    this.ambientGain = this.ctx.createGain();
+    this.ambientGain.gain.value = this.ambientEnabled ? 0.14 : 0;
+    this.ambientGain.connect(this.masterGain);
+
+    // Filtered noise for cold alpine wind
+    const bufferSize = this.ctx.sampleRate * 3;
+    const noiseBuffer = this.ctx.createBuffer(1, bufferSize, this.ctx.sampleRate);
+    const data = noiseBuffer.getChannelData(0);
+    let lastOut = 0;
+    for (let i = 0; i < bufferSize; i++) {
+      const white = Math.random() * 2 - 1;
+      data[i] = (lastOut + 0.02 * white) / 1.02;
+      lastOut = data[i];
+      data[i] *= 2.4;
+    }
+    const noise = this.ctx.createBufferSource();
+    noise.buffer = noiseBuffer;
+    noise.loop = true;
+
+    const filter = this.ctx.createBiquadFilter();
+    filter.type = "bandpass";
+    filter.frequency.value = 340;
+    filter.Q.value = 1.4;
+
+    const lfo = this.ctx.createOscillator();
+    const lfoGain = this.ctx.createGain();
+    lfo.frequency.value = 0.12;
+    lfoGain.gain.value = 160;
+    lfo.connect(lfoGain);
+    lfoGain.connect(filter.frequency);
+    lfo.start();
+
+    noise.connect(filter);
+    filter.connect(this.ambientGain);
+    noise.start();
+
+    // Subtle crystalline pad drone
+    const freqs = [110, 164.81, 220];
+    freqs.forEach((f, idx) => {
+      const osc = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      osc.type = idx === 1 ? "triangle" : "sine";
+      osc.frequency.value = f;
+      g.gain.value = idx === 0 ? 0.09 : 0.035;
+      osc.connect(g);
+      g.connect(this.ambientGain);
+      osc.start();
+    });
+  }
+
+  playTone({ freq = 440, endFreq = null, type = "sine", duration = 0.14, gain = 0.25, delay = 0 }) {
+    if (!this.enabled) return;
+    this.init();
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime + delay;
+    const osc = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+
+    osc.type = type;
+    osc.frequency.setValueAtTime(freq, now);
+    if (endFreq !== null) {
+      osc.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), now + duration);
+    }
+
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(gain, now + 0.015);
+    g.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+    osc.connect(g);
+    g.connect(this.masterGain);
+    osc.start(now);
+    osc.stop(now + duration + 0.02);
+  }
+
+  playClick() {
+    this.playTone({ freq: 680, endFreq: 940, type: "triangle", duration: 0.07, gain: 0.2 });
+  }
+
+  playSelect() {
+    this.playTone({ freq: 520, endFreq: 780, type: "sine", duration: 0.09, gain: 0.18 });
+  }
+
+  playJump() {
+    this.playTone({ freq: 210, endFreq: 490, type: "sine", duration: 0.16, gain: 0.22 });
+  }
+
+  playBlockSlide() {
+    const now = performance.now();
+    if (now - this.lastSlideTime < 160) return;
+    this.lastSlideTime = now;
+    this.playTone({ freq: 135, endFreq: 98, type: "triangle", duration: 0.09, gain: 0.12 });
+  }
+
+  playPolaritySwitch(polarity) {
+    if (polarity === "+") {
+      this.playTone({ freq: 390, endFreq: 660, type: "sawtooth", duration: 0.14, gain: 0.15 });
+    } else {
+      this.playTone({ freq: 620, endFreq: 330, type: "triangle", duration: 0.14, gain: 0.18 });
+    }
+  }
+
+  playSolenoidCharge() {
+    this.playTone({ freq: 220, endFreq: 554, type: "sawtooth", duration: 0.28, gain: 0.16 });
+    this.playTone({ freq: 330, endFreq: 660, type: "sine", duration: 0.28, gain: 0.15, delay: 0.05 });
+  }
+
+  playPulse(rating) {
+    if (rating === "PERFECT") {
+      this.playTone({ freq: 587.33, endFreq: 880, type: "sine", duration: 0.18, gain: 0.28 });
+      this.playTone({ freq: 1174.66, type: "triangle", duration: 0.22, gain: 0.18, delay: 0.05 });
+    } else if (rating === "GOOD") {
+      this.playTone({ freq: 440, endFreq: 587.33, type: "triangle", duration: 0.16, gain: 0.24 });
+    } else {
+      this.playError();
+    }
+  }
+
+  playPinLock() {
+    this.playTone({ freq: 180, endFreq: 90, type: "square", duration: 0.12, gain: 0.2 });
+    this.playTone({ freq: 523.25, endFreq: 783.99, type: "triangle", duration: 0.22, gain: 0.25, delay: 0.08 });
+  }
+
+  playBridgeActivate() {
+    const notes = [392, 493.88, 587.33, 783.99];
+    notes.forEach((n, idx) => {
+      this.playTone({ freq: n, type: "sine", duration: 0.25, gain: 0.2, delay: idx * 0.08 });
+    });
+  }
+
+  playCrystalCollect() {
+    this.playTone({ freq: 659.25, endFreq: 987.77, type: "sine", duration: 0.14, gain: 0.22 });
+    this.playTone({ freq: 1318.5, type: "triangle", duration: 0.18, gain: 0.16, delay: 0.06 });
+  }
+
+  playIceCrack() {
+    const now = performance.now();
+    if (now - this.lastCrackTime < 220) return;
+    this.lastCrackTime = now;
+    this.playTone({ freq: 310, endFreq: 110, type: "square", duration: 0.09, gain: 0.1 });
+  }
+
+  playError() {
+    this.playTone({ freq: 190, endFreq: 115, type: "sawtooth", duration: 0.22, gain: 0.22 });
+    this.playTone({ freq: 155, endFreq: 95, type: "square", duration: 0.22, gain: 0.14, delay: 0.04 });
+  }
+
+  playCorniceMove() {
+    const now = performance.now();
+    if (now - this.lastCorniceTime < 550) return;
+    this.lastCorniceTime = now;
+    this.playTone({ freq: 145, endFreq: 85, type: "triangle", duration: 0.24, gain: 0.09 });
+  }
+
+  playHurt() {
+    this.playTone({ freq: 240, endFreq: 75, type: "sawtooth", duration: 0.28, gain: 0.28 });
+  }
+
+  playVictory() {
+    const fanfare = [523.25, 659.25, 783.99, 1046.5];
+    fanfare.forEach((n, i) => {
+      this.playTone({ freq: n, type: "triangle", duration: 0.32, gain: 0.24, delay: i * 0.11 });
+    });
+  }
+
+  playGameOver() {
+    const notes = [329.63, 293.66, 246.94, 174.61];
+    notes.forEach((n, i) => {
+      this.playTone({ freq: n, type: "sawtooth", duration: 0.3, gain: 0.18, delay: i * 0.14 });
+    });
+  }
+}
+
